@@ -356,3 +356,10 @@ header p  { font-size:.8rem; color:#7A6E66; margin-top:2px; }
 .crm-note-toggle { display:inline-block; background:none; border:0; padding:3px 0; color:#C96F16;
   font:inherit; font-size:.78rem; cursor:pointer; }
 .crm-note-toggle:hover { text-decoration:underline; }
+
+/* 回購預約 */
+.crm-repeat-banner { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between;
+  gap:8px; background:#FFF3E8; color:#A9530A; border:1px solid #f0cda3; border-radius:10px;
+  padding:10px 12px; font-size:.88rem; font-weight:700; }
+.crm-repeat-banner[hidden] { display:none !important; }
+.tag-repeat-customer { background:#FFF3E8; color:#A9530A; }

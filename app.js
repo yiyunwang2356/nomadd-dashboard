@@ -962,6 +962,56 @@ CRM_LOST_REASONS.forEach(reason => crmLostReason.add(new Option(reason, reason))
 crmStageInput.addEventListener("change", () => syncLostFields(crmStageInput.value, crmLostFields, crmLostReason));
 syncLostFields(crmStageInput.value, crmLostFields, crmLostReason);
 
+const crmRepeatBanner = document.getElementById("crm-repeat-banner");
+const crmRepeatMessage = document.getElementById("crm-repeat-message");
+
+function crmCustomerKey(lead) {
+  const normalize = value => String(value || "").normalize("NFKC").toLowerCase().replace(/\s+/g, "");
+  return normalize(lead.realName) || normalize(lead.lineDisplayName);
+}
+
+function calculateCrmCustomerHistory(leads) {
+  const history = new Map();
+  leads.forEach(lead => {
+    const key = crmCustomerKey(lead);
+    if (!key) return;
+    if (!history.has(key)) history.set(key, { count: 0, wonAmount: 0 });
+    const customer = history.get(key);
+    customer.count++;
+    if (lead.stage === "已成交") customer.wonAmount += crmMoney(lead.dealAmount);
+  });
+  return history;
+}
+
+function hideCrmRepeatBanner() {
+  crmRepeatBanner.hidden = true;
+  crmRepeatMessage.textContent = "";
+}
+
+function startCrmRepeatBooking(lead) {
+  if (!isAdmin(currentUser?.email)) return;
+  crmForm.reset();
+  const values = {
+    "crm-line-name": lead.lineDisplayName || "", "crm-real-name": lead.realName || "",
+    "crm-contact": lead.contact || "", "crm-segment": lead.segment || "",
+    "crm-assignee": lead.assigneeEmail || allMembers.find(m => m.name === lead.assignee)?.email || "",
+    "crm-line-url": lead.lineUrl || "", "crm-stage": "詢問中"
+  };
+  Object.entries(values).forEach(([id, value]) => { document.getElementById(id).value = value; });
+  setCrmRoomChips(crmRoomInput, []);
+  syncLostFields(crmStageInput.value, crmLostFields, crmLostReason);
+  const name = lead.realName || lead.lineDisplayName || "未命名客戶";
+  crmRepeatMessage.textContent = "🔄 正在為「" + name + "」建立新一次預約紀錄";
+  crmRepeatBanner.hidden = false;
+  crmForm.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+document.getElementById("crm-repeat-cancel").addEventListener("click", () => {
+  crmForm.reset();
+  syncLostFields(crmStageInput.value, crmLostFields, crmLostReason);
+});
+crmForm.addEventListener("reset", hideCrmRepeatBanner);
+
 crmForm.addEventListener("submit", async event => {
   event.preventDefault();
   if (!isAdmin(currentUser?.email)) return;
@@ -1515,6 +1565,7 @@ function renderCrmList() {
   const assignee = document.getElementById("crm-assignee-filter").value;
   const segment = document.getElementById("crm-segment-filter").value;
   const room = document.getElementById("crm-room-filter").value;
+  const customerHistory = calculateCrmCustomerHistory(allCrmLeads);
   const now = new Date();
   const today = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, "0"),
     String(now.getDate()).padStart(2, "0")].join("-");
@@ -1546,6 +1597,7 @@ function renderCrmList() {
     title.className = "task-title";
     title.textContent = [lead.lineDisplayName, lead.realName].filter(Boolean).join(" / ");
     heading.append(title);
+    const customer = customerHistory.get(crmCustomerKey(lead));
     const tag = (text, className) => {
       const span = document.createElement("span");
       span.className = "tag " + className;
@@ -1553,6 +1605,7 @@ function renderCrmList() {
       return span;
     };
     heading.append(tag(lead.stage, "tag-dept"));
+    if (customer?.count > 1) heading.append(tag("🔄 累計 " + customer.count + " 筆", "tag-repeat-customer"));
     if (lead.pinned) heading.append(tag("📌 已釘選", "tag-pin"));
     if (!isCrmClosed(lead) && lead.followUpDate && lead.followUpDate <= today)
       heading.append(tag("⏰ 今日到期", "tag-reminder"));
@@ -1562,6 +1615,12 @@ function renderCrmList() {
       tag("報價 " + formatCrmMoney(crmQuotedAmount(lead)), "tag-once"),
       tag("成交 " + formatCrmMoney(lead.dealAmount), "tag-date"));
     getCrmRoomTypes(lead).forEach(roomType => meta.append(tag("🏠 " + crmRoomShortName(roomType), "tag-room")));
+    if (customer?.count > 1 && customer.wonAmount > 0) {
+      const contribution = document.createElement("span");
+      contribution.className = "muted";
+      contribution.textContent = "（客戶累計 " + formatCrmMoney(customer.wonAmount) + "）";
+      meta.append(contribution);
+    }
     const details = document.createElement("p");
     details.className = "crm-details";
     details.textContent = [lead.assignee && "負責人 " + lead.assignee, lead.contact,
@@ -1615,6 +1674,7 @@ function renderCrmList() {
         button.addEventListener("click", fn);
         actions.append(button);
       };
+      action("➕", "新增下次預約 / 回購", () => startCrmRepeatBooking(lead));
       action("📌", lead.pinned ? "取消釘選" : "釘選", () => toggleCrmPin(lead));
       action("✏️", "編輯", () => startCrmEdit(lead));
       if (lead.stage !== "已成交") action("✅", "標記已成交", () => markCrmWon(lead.id));
