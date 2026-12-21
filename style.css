@@ -335,3 +335,15 @@ header p  { font-size:.8rem; color:#7A6E66; margin-top:2px; }
 .crm-room-table tbody th, .crm-room-table tfoot th { text-align:left; padding:10px 12px;
   border-bottom:1px solid #E7DDD0; font-weight:600; }
 .tag-room { background:#FFF3E8; color:#A9530A; }
+
+/* 房型複選標籤 */
+.crm-room-field { min-width:0; border:0; padding:0; margin:0; }
+.crm-room-field legend { font-size:.82rem; font-weight:600; color:#4B443D; margin-bottom:6px; }
+.crm-room-chips { display:flex; flex-wrap:wrap; gap:7px; }
+.crm-room-chips .crm-room-chip { position:relative; display:inline-flex; flex-direction:row;
+  align-items:center; gap:0; border:1px solid #E0D7CE; border-radius:20px; padding:7px 12px;
+  background:#fff; color:#4B443D; cursor:pointer; font-size:.8rem; }
+.crm-room-chip input { position:absolute; opacity:0; width:1px; height:1px; }
+.crm-room-chip:has(input:checked) { background:#FFF3E8; color:#A9530A; border-color:#C96F16; }
+.crm-room-chip:has(input:focus-visible) { outline:2px solid #C96F16; outline-offset:2px; }
+.crm-room-report-note { font-size:.8rem; color:#7A6E66; margin-bottom:10px; line-height:1.5; }

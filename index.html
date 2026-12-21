@@ -202,6 +202,7 @@
         </section>
         <section class="crm-room-report" aria-labelledby="crm-room-report-title">
           <h3 id="crm-room-report-title">【模組二】空間房型成交分佈與營收貢獻統計</h3>
+          <p class="crm-room-report-note">各房型分別計入詢問與成交筆數，營收依所選房型平均分攤。合計列以客戶筆數與實際成交總額計算。</p>
           <div class="crm-table-scroll">
             <table class="crm-room-table">
               <thead><tr>
@@ -232,7 +233,10 @@
             <label>客戶類型<select id="crm-segment">
               <option>品牌商家</option><option>社群個人</option><option>應援策展</option>
             </select></label>
-            <label>空間房型<select id="crm-room-type"><option value="">未指定</option></select></label>
+            <fieldset class="crm-room-field crm-wide">
+              <legend>空間房型（可複選）</legend>
+              <div id="crm-room-type" class="crm-room-chips"></div>
+            </fieldset>
             <label>階段<select id="crm-stage">
               <option>詢問中</option><option>已報價</option><option>預約場勘</option>
               <option>場勘後追蹤</option><option>已成交</option><option>未成交</option>
