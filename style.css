@@ -388,7 +388,7 @@ header p  { font-size:.8rem; color:#7A6E66; margin-top:2px; }
 .crm-pricing-table td { font-weight:700; }
 .crm-pricing-table .price-base { color:#4B443D; }
 .crm-pricing-table .price-plan { color:#A9530A; }
-.crm-pricing-table .price-reference { color:#2B6CB0; }
+.crm-pricing-table .price-reference { color:#4F7A52; }
 .crm-price-hints { margin-top:8px; overflow-wrap:anywhere; }
 .crm-price-hints[hidden] { display:none !important; }
 .crm-edit-price-hints { margin-top:0; }
@@ -398,3 +398,5 @@ header p  { font-size:.8rem; color:#7A6E66; margin-top:2px; }
 @media (prefers-reduced-motion:reduce) {
   .crm-lead-highlight { animation:none; border-color:#C96F16; }
 }
+
+.crm-repeat-summary { color:#7A6E66; font-size:.82rem; margin:0 0 12px; }

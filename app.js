@@ -880,6 +880,10 @@ const CRM_ROOM_TYPES = [
   "全館複合包場（Multi-space）"
 ];
 
+const ROOM_REVENUE_WEIGHTS = Object.fromEntries(
+  CRM_ROOM_TYPES.map((room, index) => [room, [3500, 2000, 1500, 2000, 3500, 1500, 12000][index]])
+);
+
 // 每列依序為時租、5 小時、日租、週租、雙週租、月租。
 const ROOM_PRICE_LIST = [
   { room: 0, name: "Exhibition 展覽空間", prices: [600, null, 3500, 18000, 28000, 35000] },
@@ -1108,7 +1112,7 @@ crmForm.addEventListener("submit", async event => {
   }
 });
 
-["crm-stage-filter", "crm-assignee-filter", "crm-segment-filter", "crm-room-filter"].forEach(id =>
+["crm-stage-filter", "crm-assignee-filter", "crm-segment-filter", "crm-room-filter", "crm-repeat-filter"].forEach(id =>
   document.getElementById(id).addEventListener("change", renderCrmList)
 );
 
@@ -1576,6 +1580,32 @@ crmList.addEventListener("paste", event => {
   }, 50));
 });
 
+function allocateCrmRoomRevenue(amount, rooms) {
+  if (!rooms.length) return [];
+  if (rooms.length === 1) return [amount];
+  const weights = rooms.map(room => ROOM_REVENUE_WEIGHTS[room] || 1);
+  const weightSum = weights.reduce((sum, weight) => sum + weight, 0);
+  const scale = Number.isInteger(amount) ? 1 : 100;
+  const units = Math.round(Math.abs(amount) * scale);
+  const exact = weights.map(weight => units * weight / weightSum);
+  const rounded = exact.map(Math.round);
+  let remainder = units - rounded.reduce((sum, value) => sum + value, 0);
+  // 四捨五入後分配尾差，讓各房型合計等於成交金額。
+  const order = exact.map((value, index) => index).sort((a, b) =>
+    remainder > 0 ? (exact[b] - rounded[b]) - (exact[a] - rounded[a])
+      : (rounded[b] - exact[b]) - (rounded[a] - exact[a]));
+  for (let i = 0; remainder !== 0 && i < order.length; i++) {
+    const index = order[i];
+    const adjustment = Math.sign(remainder);
+    rounded[index] += adjustment;
+    remainder -= adjustment;
+  }
+  const allocations = rounded.map(value => value / scale * Math.sign(amount));
+  const difference = amount - allocations.reduce((sum, value) => sum + value, 0);
+  if (Math.abs(difference) > 0.000001) allocations[order[0]] += difference;
+  return allocations;
+}
+
 function calculateCrmRoomReport(leads) {
   const groups = new Map(CRM_ROOM_TYPES.map(room => [room, { room, inquiries: 0, won: 0, revenue: 0 }]));
   const unspecified = { room: "未指定", inquiries: 0, won: 0, revenue: 0 };
@@ -1590,11 +1620,12 @@ function calculateCrmRoomReport(leads) {
       total.won++;
       total.revenue += amount;
     }
-    selected.forEach(group => {
+    const allocations = rooms.length ? allocateCrmRoomRevenue(amount, rooms) : [amount];
+    selected.forEach((group, index) => {
       group.inquiries++;
       if (won) {
         group.won++;
-        group.revenue += amount / selected.length;
+        group.revenue += allocations[index];
       }
     });
   });
@@ -1678,7 +1709,7 @@ function renderCrmUpcoming(leads) {
 function focusCrmLead(id) {
   let card = document.getElementById("crm-lead-" + id);
   if (!card) {
-    ["crm-stage-filter", "crm-assignee-filter", "crm-segment-filter", "crm-room-filter"].forEach(filter => {
+    ["crm-stage-filter", "crm-assignee-filter", "crm-segment-filter", "crm-room-filter", "crm-repeat-filter"].forEach(filter => {
       document.getElementById(filter).value = "";
     });
     renderCrmList();
@@ -1710,13 +1741,27 @@ function renderCrmList() {
   const segment = document.getElementById("crm-segment-filter").value;
   const room = document.getElementById("crm-room-filter").value;
   const customerHistory = calculateCrmCustomerHistory(allCrmLeads);
+  const repeat = document.getElementById("crm-repeat-filter").value;
+  const repeatCustomers = [...customerHistory.values()].filter(customer => customer.count >= 2);
+  const repeatRevenue = repeatCustomers.reduce((sum, customer) => sum + customer.wonAmount, 0);
+  document.getElementById("crm-repeat-summary").textContent =
+    "🔄 回頭客總數：" + repeatCustomers.length + " 位（累計貢獻 " + formatCrmMoney(repeatRevenue) + "）";
   const now = new Date();
   const today = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, "0"),
     String(now.getDate()).padStart(2, "0")].join("-");
   const leads = allCrmLeads.filter(lead =>
     (!stage || lead.stage === stage) && (!assignee || lead.assigneeEmail === assignee) &&
-    (!segment || lead.segment === segment) && (!room || getCrmRoomTypes(lead).includes(room))
-  ).sort(compareCrmLeads);
+    (!segment || lead.segment === segment) && (!room || getCrmRoomTypes(lead).includes(room)) &&
+    (!repeat || (repeat === "repeat" ? (customerHistory.get(crmCustomerKey(lead))?.count || 0) >= 2
+      : customerHistory.get(crmCustomerKey(lead))?.count === 1))
+  ).sort((a, b) => {
+    if (repeat !== "repeat") return compareCrmLeads(a, b);
+    const keyA = crmCustomerKey(a), keyB = crmCustomerKey(b);
+    if (keyA === keyB) return compareCrmLeads(a, b);
+    const aHistory = customerHistory.get(keyA), bHistory = customerHistory.get(keyB);
+    return (bHistory?.wonAmount || 0) - (aHistory?.wonAmount || 0) ||
+      (bHistory?.count || 0) - (aHistory?.count || 0) || keyA.localeCompare(keyB, "zh-Hant");
+  });
   list.replaceChildren();
   if (!leads.length) {
     const empty = document.createElement("li");
