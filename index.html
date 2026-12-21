@@ -175,6 +175,14 @@
       </div>
 
       <div id="crm-view" style="display:none;">
+        <h2 class="crm-heading">客戶追蹤</h2>
+        <section class="crm-kpis" aria-label="即時數據分析" aria-live="polite">
+          <div class="crm-kpi"><span>總詢問數</span><strong id="crm-kpi-total">0</strong></div>
+          <div class="crm-kpi"><span>已報價數</span><strong id="crm-kpi-quoted">0</strong></div>
+          <div class="crm-kpi"><span>總成交數</span><strong id="crm-kpi-won">0</strong></div>
+          <div class="crm-kpi"><span>成交轉換率</span><strong id="crm-kpi-rate">0.0%</strong></div>
+          <div class="crm-kpi"><span>累計成交金額</span><strong id="crm-kpi-amount">NT$ 0</strong></div>
+        </section>
         <form id="add-crm-form" style="display:none;">
           <div class="panel-title">➕ 新增客戶追蹤</div>
           <div class="crm-form-grid">
@@ -190,6 +198,7 @@
             </select></label>
             <label>下次追蹤日<input type="date" id="crm-followup-date" required /></label>
             <label>負責人<select id="crm-assignee"><option value="">選擇負責人</option></select></label>
+            <label>成交金額（選填）<input type="number" id="crm-amount" min="0" step="any" placeholder="成交金額 NT$（選填）" /></label>
             <label>LINE OA 對話連結（選填）<input type="url" id="crm-line-url" placeholder="https://" /></label>
             <label class="crm-wide">需求摘要 / LINE 對話重點<textarea id="crm-note" rows="3"></textarea></label>
             <button type="submit" class="primary-btn" id="add-crm-btn">新增客戶</button>

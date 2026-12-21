@@ -366,6 +366,7 @@ document.getElementById("dept-filter").addEventListener("change", e => {
 window.switchMode = mode => {
   currentMode = mode;
   document.getElementById("main-app").classList.toggle("crm-mode", mode === "crm");
+  document.getElementById("main-app").classList.toggle("calendar-mode", mode === "calendar");
   document.getElementById("crm-view").style.display = mode === "crm" ? "block" : "none";
   document.getElementById("crmModeBtn").classList.toggle("active", mode === "crm");
   if (mode === "crm") renderCrmList();
@@ -840,7 +841,8 @@ crmForm.addEventListener("submit", async event => {
       lineDisplayName, realName, contact: value("crm-contact"),
       segment: value("crm-segment"), stage: value("crm-stage"),
       followUpDate, assignee, assigneeEmail, noteSummary: value("crm-note"),
-      lineUrl: value("crm-line-url"), createdBy: currentUser.uid,
+      lineUrl: value("crm-line-url"), dealAmount: Number(value("crm-amount")) || 0,
+      createdBy: currentUser.uid,
       createdAt: serverTimestamp(), updatedAt: serverTimestamp()
     });
     crmForm.reset();
@@ -856,7 +858,32 @@ crmForm.addEventListener("submit", async event => {
   document.getElementById(id).addEventListener("change", renderCrmList)
 );
 
+function calculateCrmKpis(leads) {
+  const quotedStages = new Set(["已報價", "預約場勘", "場勘後追蹤", "已成交"]);
+  const total = leads.length;
+  const quoted = leads.filter(lead => quotedStages.has(lead.stage)).length;
+  const wonLeads = leads.filter(lead => lead.stage === "已成交");
+  const amount = wonLeads.reduce((sum, lead) => {
+    const value = Number(lead.dealAmount);
+    return sum + (Number.isFinite(value) ? value : 0);
+  }, 0);
+  return { total, quoted, won: wonLeads.length,
+    rate: (total ? wonLeads.length / total * 100 : 0).toFixed(1), amount };
+}
+
+function renderCrmKpis() {
+  const { total, quoted, won, rate, amount } = calculateCrmKpis(allCrmLeads);
+  const values = {
+    total, quoted, won, rate: rate + "%",
+    amount: "NT$ " + amount.toLocaleString("zh-TW", { maximumFractionDigits: 2 })
+  };
+  Object.entries(values).forEach(([key, value]) => {
+    document.getElementById("crm-kpi-" + key).textContent = value;
+  });
+}
+
 function renderCrmList() {
+  renderCrmKpis();
   const list = document.getElementById("crm-list");
   const stage = document.getElementById("crm-stage-filter").value;
   const assignee = document.getElementById("crm-assignee-filter").value;
