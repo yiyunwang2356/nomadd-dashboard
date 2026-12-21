@@ -347,3 +347,12 @@ header p  { font-size:.8rem; color:#7A6E66; margin-top:2px; }
 .crm-room-chip:has(input:checked) { background:#FFF3E8; color:#A9530A; border-color:#C96F16; }
 .crm-room-chip:has(input:focus-visible) { outline:2px solid #C96F16; outline-offset:2px; }
 .crm-room-report-note { font-size:.8rem; color:#7A6E66; margin-bottom:10px; line-height:1.5; }
+
+/* 客戶備註預覽 */
+.crm-note-block { margin-top:8px; }
+.crm-note-preview { white-space:pre-wrap; overflow-wrap:anywhere; font-size:.85rem; color:#4B443D; line-height:1.5; }
+.crm-note-preview.is-collapsed { display:-webkit-box; -webkit-line-clamp:2;
+  -webkit-box-orient:vertical; overflow:hidden; }
+.crm-note-toggle { display:inline-block; background:none; border:0; padding:3px 0; color:#C96F16;
+  font:inherit; font-size:.78rem; cursor:pointer; }
+.crm-note-toggle:hover { text-decoration:underline; }

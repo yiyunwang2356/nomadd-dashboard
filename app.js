@@ -1429,7 +1429,20 @@ function fillCrmEditFromPaste(form) {
 }
 
 const crmList = document.getElementById("crm-list");
+const expandedCrmNotes = new Set();
 crmList.addEventListener("click", event => {
+  const toggle = event.target.closest(".crm-note-toggle");
+  if (toggle) {
+    const block = toggle.closest(".crm-note-block");
+    const preview = block.querySelector(".crm-note-preview");
+    const expanded = preview.classList.contains("is-collapsed");
+    preview.classList.toggle("is-collapsed", !expanded);
+    toggle.textContent = expanded ? "收合 ▴" : "展開全文 ▾";
+    toggle.setAttribute("aria-expanded", String(expanded));
+    if (expanded) expandedCrmNotes.add(block.dataset.leadId);
+    else expandedCrmNotes.delete(block.dataset.leadId);
+    return;
+  }
   const button = event.target.closest(".crm-edit-parse-btn");
   const form = button?.closest(".crm-edit-form");
   if (form) fillCrmEditFromPaste(form);
@@ -1551,10 +1564,34 @@ function renderCrmList() {
     getCrmRoomTypes(lead).forEach(roomType => meta.append(tag("🏠 " + crmRoomShortName(roomType), "tag-room")));
     const details = document.createElement("p");
     details.className = "crm-details";
-    details.textContent = [lead.assignee && "負責人 " + lead.assignee, lead.contact, lead.noteSummary,
+    details.textContent = [lead.assignee && "負責人 " + lead.assignee, lead.contact,
       lead.stage === "未成交" && lead.lostReason && "未成交原因：" + lead.lostReason,
       lead.stage === "未成交" && lead.lostReasonNote].filter(Boolean).join("\n");
-    content.append(heading, meta, details);
+    content.append(heading, meta);
+    if (details.textContent) content.append(details);
+    const note = String(lead.noteSummary || "");
+    if (note.trim()) {
+      const block = document.createElement("div");
+      block.className = "crm-note-block";
+      block.dataset.leadId = lead.id;
+      const preview = document.createElement("p");
+      preview.id = "crm-note-" + lead.id;
+      const expandable = note.length > 60 || /[\r\n]/.test(note);
+      const expanded = expandable && expandedCrmNotes.has(lead.id);
+      preview.className = "crm-note-preview" + (expanded ? "" : " is-collapsed");
+      preview.textContent = note;
+      block.append(preview);
+      if (expandable) {
+        const toggle = document.createElement("button");
+        toggle.type = "button";
+        toggle.className = "crm-note-toggle";
+        toggle.textContent = expanded ? "收合 ▴" : "展開全文 ▾";
+        toggle.setAttribute("aria-expanded", String(expanded));
+        toggle.setAttribute("aria-controls", preview.id);
+        block.append(toggle);
+      }
+      content.append(block);
+    }
     if (lead.lineUrl && /^https?:\/\//i.test(lead.lineUrl)) {
       const link = document.createElement("a");
       link.className = "ghost-btn crm-link";
