@@ -882,8 +882,111 @@ function renderCrmKpis() {
   });
 }
 
+let crmSegmentChart = null;
+let crmStageChart = null;
+
+function renderCrmCharts() {
+  // 隱藏的分頁沒有可供圖表量測的尺寸，切回 CRM 時再繪製。
+  if (currentMode !== "crm") return;
+  const status = document.getElementById("crm-chart-status");
+  if (typeof window.Chart !== "function") {
+    status.hidden = false;
+    status.textContent = "圖表載入失敗，請確認網路連線後重新整理。";
+    return;
+  }
+  status.hidden = true;
+  if (crmSegmentChart) crmSegmentChart.destroy();
+  if (crmStageChart) crmStageChart.destroy();
+  crmSegmentChart = null;
+  crmStageChart = null;
+
+  const segments = ["品牌商家", "社群個人", "應援策展"];
+  const stages = ["詢問中", "已報價", "預約場勘", "場勘後追蹤", "已成交", "未成交"];
+  const count = (field, value) => allCrmLeads.filter(lead => lead[field] === value).length;
+  crmSegmentChart = new window.Chart(document.getElementById("crm-segment-chart"), {
+    type: "bar",
+    data: {
+      labels: segments,
+      datasets: [
+        { label: "詢問數", data: segments.map(segment => count("segment", segment)), backgroundColor: "#E9AD69" },
+        { label: "成交數", data: segments.map(segment => allCrmLeads.filter(lead =>
+          lead.segment === segment && lead.stage === "已成交").length), backgroundColor: "#C96F16" }
+      ]
+    },
+    options: {
+      indexAxis: "y", responsive: true, maintainAspectRatio: false,
+      scales: { x: { beginAtZero: true, ticks: { precision: 0 } } }
+    }
+  });
+  crmStageChart = new window.Chart(document.getElementById("crm-stage-chart"), {
+    type: "doughnut",
+    data: {
+      labels: stages,
+      datasets: [{ data: stages.map(stage => count("stage", stage)),
+        backgroundColor: ["#F1C88F", "#E9AD69", "#D98B45", "#C96F16", "#72946E", "#A99B90"] }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { position: "bottom" } }
+    }
+  });
+}
+
+function parseCrmPaste(text) {
+  const fields = {};
+  const markers = [...text.matchAll(/【([^】\r\n]+)】[ \t]*[：:]?[ \t]*/g)];
+  markers.forEach((marker, index) => {
+    const end = markers[index + 1]?.index ?? text.length;
+    const value = text.slice(marker.index + marker[0].length, end).trim();
+    if (!value) return;
+    if (marker[1] === "LINE名稱") fields.lineName = value.split(/\r?\n/)[0].trim();
+    if (marker[1] === "對話連結") fields.lineUrl = value.match(/https?:\/\/[^\s]+/i)?.[0];
+    if (["需求重點", "近期對話"].includes(marker[1])) fields.note = value;
+  });
+  const email = text.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)?.[0];
+  const withoutUrls = text.replace(/https?:\/\/\S+/gi, " ");
+  const phone = withoutUrls.match(/(?<!\d)(?:09\d{8}|0\d{1,3}(?:-\d{2,4}){1,2})(?!\d)/)?.[0];
+  fields.contact = email || phone;
+  return fields;
+}
+
+const quickPaste = document.getElementById("crm-quick-paste");
+let crmPasteTimer;
+function fillCrmFromPaste() {
+  clearTimeout(crmPasteTimer);
+  const text = quickPaste.value.trim();
+  const status = document.getElementById("crm-parse-status");
+  if (!text) return;
+  const fields = parseCrmPaste(text);
+  const targets = { lineName: "crm-line-name", lineUrl: "crm-line-url",
+    note: "crm-note", contact: "crm-contact" };
+  let filled = false;
+  Object.entries(targets).forEach(([key, id]) => {
+    if (fields[key]) {
+      document.getElementById(id).value = fields[key];
+      filled = true;
+    }
+  });
+  if (filled) {
+    quickPaste.value = "";
+    status.textContent = "✅ 已自動拆解填入欄位";
+  } else {
+    status.textContent = "未找到可填入的欄位，請確認貼上的格式。";
+  }
+}
+quickPaste.addEventListener("paste", () => {
+  clearTimeout(crmPasteTimer);
+  crmPasteTimer = setTimeout(fillCrmFromPaste, 50);
+});
+document.getElementById("crm-parse-btn").addEventListener("click", fillCrmFromPaste);
+crmForm.addEventListener("reset", () => {
+  clearTimeout(crmPasteTimer);
+  document.getElementById("crm-parse-status").textContent = "";
+});
+
 function renderCrmList() {
   renderCrmKpis();
+  renderCrmCharts();
   const list = document.getElementById("crm-list");
   const stage = document.getElementById("crm-stage-filter").value;
   const assignee = document.getElementById("crm-assignee-filter").value;

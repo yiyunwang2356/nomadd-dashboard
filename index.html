@@ -6,6 +6,7 @@
   <meta name="robots" content="noindex, nofollow" />
   <title>Nomadd Haus｜內部待辦管理</title>
   <link rel="stylesheet" href="style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
 <body>
 
@@ -183,7 +184,27 @@
           <div class="crm-kpi"><span>成交轉換率</span><strong id="crm-kpi-rate">0.0%</strong></div>
           <div class="crm-kpi"><span>累計成交金額</span><strong id="crm-kpi-amount">NT$ 0</strong></div>
         </section>
+        <section class="crm-charts" aria-label="客戶分析圖表">
+          <div class="crm-chart-card">
+            <h3>客群分層轉換漏斗</h3>
+            <div class="crm-chart-canvas"><canvas id="crm-segment-chart" role="img" aria-label="各客群詢問數與成交數"></canvas></div>
+          </div>
+          <div class="crm-chart-card">
+            <h3>客戶階段分佈</h3>
+            <div class="crm-chart-canvas"><canvas id="crm-stage-chart" role="img" aria-label="客戶階段佔比"></canvas></div>
+          </div>
+          <p id="crm-chart-status" class="muted" role="status" hidden></p>
+        </section>
         <form id="add-crm-form" style="display:none;">
+          <div class="crm-quick-paste">
+            <h3>快速貼上拆欄</h3>
+            <p>貼上 LINE 外掛複製的整段文字，即可自動填入名稱、對話連結、需求與聯絡方式。</p>
+            <textarea id="crm-quick-paste" rows="4" placeholder="把 LINE 外掛複製的整段文字直接貼這裡，會自動拆解並填入下方欄位..."></textarea>
+            <div class="crm-parse-actions">
+              <button type="button" class="ghost-btn" id="crm-parse-btn">一鍵拆解填入</button>
+              <span id="crm-parse-status" role="status"></span>
+            </div>
+          </div>
           <div class="panel-title">➕ 新增客戶追蹤</div>
           <div class="crm-form-grid">
             <label>LINE 顯示名稱<input id="crm-line-name" placeholder="LINE 顯示名稱" /></label>

@@ -269,3 +269,22 @@ header p  { font-size:.8rem; color:#7A6E66; margin-top:2px; }
   .crm-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
   .crm-kpi { padding:12px; }
 }
+
+/* CRM 圖表與快速貼上 */
+.crm-kpi { background:#FFFBF5; }
+.crm-charts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; margin-bottom:20px; }
+.crm-chart-card { background:#fff; border:1px solid #E7DDD0; border-radius:14px; padding:16px; min-width:0; }
+.crm-chart-card h3, .crm-quick-paste h3 { font-size:1rem; color:#4B443D; margin-bottom:10px; }
+.crm-chart-canvas { position:relative; height:260px; }
+#crm-chart-status { grid-column:1 / -1; }
+.crm-quick-paste { background:#FFF8F2; border:1px solid #f0cda3; border-radius:12px; padding:14px; }
+.crm-quick-paste h3 { color:#C96F16; margin-bottom:4px; }
+.crm-quick-paste p { font-size:.83rem; color:#7A6E66; margin-bottom:10px; }
+.crm-quick-paste textarea { width:100%; min-width:0; resize:vertical; border:1.5px solid #E7DDD0;
+  border-radius:8px; padding:10px; font:inherit; background:#fff; color:#2C2520; }
+.crm-parse-actions { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-top:8px; }
+#crm-parse-status { font-size:.82rem; color:#276749; }
+@media (max-width:640px) {
+  .crm-charts { grid-template-columns:1fr; gap:10px; }
+  .crm-chart-canvas { height:230px; }
+}
