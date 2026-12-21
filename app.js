@@ -932,8 +932,9 @@ function renderCrmCharts() {
   });
 }
 
-function parseCrmPaste(text) {
+function parseCrmQuickPaste(text) {
   const fields = {};
+  // 保留 LINE 外掛的【欄位】格式。
   const markers = [...text.matchAll(/【([^】\r\n]+)】[ \t]*[：:]?[ \t]*/g)];
   markers.forEach((marker, index) => {
     const end = markers[index + 1]?.index ?? text.length;
@@ -943,10 +944,54 @@ function parseCrmPaste(text) {
     if (marker[1] === "對話連結") fields.lineUrl = value.match(/https?:\/\/[^\s]+/i)?.[0];
     if (["需求重點", "近期對話"].includes(marker[1])) fields.note = value;
   });
-  const email = text.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)?.[0];
-  const withoutUrls = text.replace(/https?:\/\/\S+/gi, " ");
-  const phone = withoutUrls.match(/(?<!\d)(?:09\d{8}|0\d{1,3}(?:-\d{2,4}){1,2})(?!\d)/)?.[0];
-  fields.contact = email || phone;
+
+  // 僅正規化欄位標籤，保留客戶填寫內容的原始標點。
+  const labels = {
+    "預計進駐品牌/公司名稱": "realName",
+    "品牌名稱": "realName",
+    "聯繫人/聯絡方式": "contact",
+    "期望租借檔期": "dates",
+    "希望租借空間": "space",
+    "設備租借需求": "equipment",
+    "預約場勘時間": "visit"
+  };
+  const lines = text.split(/\r?\n/);
+  const values = {};
+  let activeKey = null;
+  let hasContactLabel = false;
+  for (const line of lines) {
+    const match = line.match(/^\s*([^:：]+)[:：](.*)$/);
+    if (match) {
+      const label = match[1].normalize("NFKC").replace(/\s+/g, "")
+        .replace(/\([^)]*\)$/, "");
+      activeKey = labels[label] || null;
+      if (activeKey === "contact") hasContactLabel = true;
+      if (activeKey) values[activeKey] = match[2].trim();
+    } else if (activeKey && line.trim()) {
+      values[activeKey] = [values[activeKey], line.trim()].filter(Boolean).join("\n");
+    }
+  }
+
+  if (!fields.lineName) {
+    fields.lineName = text.match(/^\s*([^\r\n！!，,]{1,40}?)您好(?:[！!，,\s]|$)/)?.[1].trim();
+  }
+  if (values.realName) fields.realName = values.realName.split("\n")[0];
+  if (hasContactLabel) {
+    fields.contact = values.contact || "";
+  } else {
+    const email = text.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)?.[0];
+    const phone = text.replace(/https?:\/\/\S+/gi, " ")
+      .match(/(?<!\d)09\d{2}-?\d{3}-?\d{3}(?!\d)/)?.[0];
+    fields.contact = email || phone;
+  }
+
+  const noteLines = [
+    ["dates", "期望租借檔期"], ["space", "希望租借空間"],
+    ["equipment", "設備租借需求"], ["visit", "預約場勘時間"]
+  ].filter(([key]) => values[key])
+    .map(([key, label]) => label + "：" + values[key]);
+  if (noteLines.length) fields.note = noteLines.join("\n");
+  if (values.visit && !/^無[。！!]?$/.test(values.visit.trim())) fields.stage = "預約場勘";
   return fields;
 }
 
@@ -957,19 +1002,22 @@ function fillCrmFromPaste() {
   const text = quickPaste.value.trim();
   const status = document.getElementById("crm-parse-status");
   if (!text) return;
-  const fields = parseCrmPaste(text);
-  const targets = { lineName: "crm-line-name", lineUrl: "crm-line-url",
-    note: "crm-note", contact: "crm-contact" };
-  let filled = false;
-  Object.entries(targets).forEach(([key, id]) => {
+  const fields = parseCrmQuickPaste(text);
+  const targets = {
+    lineName: ["crm-line-name", "LINE名稱"], realName: ["crm-real-name", "品牌名"],
+    contact: ["crm-contact", "聯絡方式"], note: ["crm-note", "需求摘要"],
+    lineUrl: ["crm-line-url", "對話連結"], stage: ["crm-stage", "階段(預約場勘)"]
+  };
+  const filled = [];
+  Object.entries(targets).forEach(([key, [id, label]]) => {
     if (fields[key]) {
       document.getElementById(id).value = fields[key];
-      filled = true;
+      filled.push(label);
     }
   });
-  if (filled) {
+  if (filled.length) {
     quickPaste.value = "";
-    status.textContent = "✅ 已自動拆解填入欄位";
+    status.textContent = "✅ 已自動填入：" + filled.join("、");
   } else {
     status.textContent = "未找到可填入的欄位，請確認貼上的格式。";
   }
