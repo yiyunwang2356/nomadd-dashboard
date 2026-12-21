@@ -316,3 +316,22 @@ header p  { font-size:.8rem; color:#7A6E66; margin-top:2px; }
 .crm-edit-quick-paste { width:100%; min-width:0; resize:vertical; border:1px solid #E7DDD0;
   border-radius:8px; padding:8px 10px; font:inherit; font-size:.85rem; background:#fff; color:#2C2520; }
 .crm-edit-parse-status { font-size:.82rem; color:#276749; }
+
+/* 空間房型營收統計 */
+.crm-room-report { background:#FFFBF5; border:1px solid #E7DDD0; border-radius:14px;
+  padding:16px; margin-bottom:20px; color:#4B443D; }
+.crm-room-report h3 { font-size:1rem; color:#C96F16; margin-bottom:12px; }
+.crm-table-scroll { width:100%; overflow-x:auto; }
+.crm-room-table { width:100%; min-width:740px; border-collapse:collapse; font-size:.84rem; }
+.crm-room-table th, .crm-room-table td { text-align:right; padding:10px 12px; border-bottom:1px solid #E7DDD0; }
+.crm-room-table th:first-child, .crm-room-table td:first-child { text-align:left; }
+.crm-room-table thead, .crm-room-table tfoot { background:#FFF3E8; color:#4B443D; font-weight:700; }
+.crm-room-table tfoot { color:#C96F16; }
+.crm-room-table td { white-space:nowrap; }
+.crm-filters { flex-wrap:wrap; }
+@media (max-width:640px) {
+  .crm-room-report { padding:12px; }
+}
+.crm-room-table tbody th, .crm-room-table tfoot th { text-align:left; padding:10px 12px;
+  border-bottom:1px solid #E7DDD0; font-weight:600; }
+.tag-room { background:#FFF3E8; color:#A9530A; }

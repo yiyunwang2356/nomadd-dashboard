@@ -200,6 +200,20 @@
           </div>
           <p id="crm-chart-status" class="muted" role="status" hidden></p>
         </section>
+        <section class="crm-room-report" aria-labelledby="crm-room-report-title">
+          <h3 id="crm-room-report-title">【模組二】空間房型成交分佈與營收貢獻統計</h3>
+          <div class="crm-table-scroll">
+            <table class="crm-room-table">
+              <thead><tr>
+                <th scope="col">空間房型名稱</th><th scope="col">詢問人次 (筆)</th>
+                <th scope="col">成交人次 (筆)</th><th scope="col">成交率 (%)</th>
+                <th scope="col">累計成交營收 (元)</th><th scope="col">營收佔比 (%)</th>
+              </tr></thead>
+              <tbody id="crm-room-report-body"></tbody>
+              <tfoot id="crm-room-report-foot"></tfoot>
+            </table>
+          </div>
+        </section>
         <form id="add-crm-form" style="display:none;">
           <div class="crm-quick-paste">
             <h3>快速貼上拆欄</h3>
@@ -218,6 +232,7 @@
             <label>客戶類型<select id="crm-segment">
               <option>品牌商家</option><option>社群個人</option><option>應援策展</option>
             </select></label>
+            <label>空間房型<select id="crm-room-type"><option value="">未指定</option></select></label>
             <label>階段<select id="crm-stage">
               <option>詢問中</option><option>已報價</option><option>預約場勘</option>
               <option>場勘後追蹤</option><option>已成交</option><option>未成交</option>
@@ -243,6 +258,7 @@
           <label>客群分類<select id="crm-segment-filter">
             <option value="">全部客群</option><option>品牌商家</option><option>社群個人</option><option>應援策展</option>
           </select></label>
+          <label>空間房型<select id="crm-room-filter"><option value="">全部房型</option></select></label>
           <label>負責人<select id="crm-assignee-filter"><option value="">全部負責人</option></select></label>
         </div>
         <ul id="crm-list" class="task-list"></ul>

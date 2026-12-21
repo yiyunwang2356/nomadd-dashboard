@@ -870,6 +870,34 @@ function loadCrmLeads() {
 
 const CRM_STAGES = ["詢問中", "已報價", "預約場勘", "場勘後追蹤", "已成交", "未成交"];
 const CRM_SEGMENTS = ["品牌商家", "社群個人", "應援策展"];
+const CRM_ROOM_TYPES = [
+  "展覽空間 Exhibition hall",
+  "Room 01 ㄆㄩ（商務接待/會議）",
+  "Room 02 ㄒㄌ（小型展示/多功能）",
+  "Room 03 ㄈㄈ（品牌進駐/沙龍）",
+  "Room 04 ㄅㄎ（錄音室/工作間）",
+  "應援牆 Ad wall（展示版位）",
+  "全館複合包場（Multi-space）"
+];
+
+function detectCrmRoomType(rawText) {
+  const text = String(rawText ?? "").normalize("NFKC").replace(/https?:\/\/\S+/gi, " ")
+    .replace(/\d{4}[-/]\d{1,2}[-/]\d{1,2}/g, " ");
+  const roomNumber = number => new RegExp("(?<![\\dA-Za-z/.-])" + number + "(?![\\dA-Za-z/.-])", "i").test(text);
+  if (/全館|包場|Multi/i.test(text)) return CRM_ROOM_TYPES[6];
+  if (/應援牆|Ad\s*wall|展示版位/i.test(text)) return CRM_ROOM_TYPES[5];
+  if (/展覽|Exhibition|主展/i.test(text)) return CRM_ROOM_TYPES[0];
+  if (/ㄆㄩ|Room\s*01/i.test(text) || roomNumber("01")) return CRM_ROOM_TYPES[1];
+  if (/ㄒㄌ|Room\s*02/i.test(text) || roomNumber("02")) return CRM_ROOM_TYPES[2];
+  if (/ㄈㄈ|Room\s*03/i.test(text) || roomNumber("03")) return CRM_ROOM_TYPES[3];
+  if (/ㄅㄎ|Room\s*04|錄音/i.test(text) || roomNumber("04")) return CRM_ROOM_TYPES[4];
+  return undefined;
+}
+
+function crmRoomShortName(roomType) {
+  return roomType?.split("（")[0] || "";
+}
+
 const CRM_LOST_REASONS = ["預算／價格超出預期", "檔期無法配合", "空間坪數／設備不符",
   "品牌內部暫緩／取消", "選了其他場地", "聯繫後無回覆", "其他"];
 const CRM_QUOTED_STAGES = ["已報價", "預約場勘", "場勘後追蹤", "已成交"];
@@ -898,6 +926,12 @@ const crmForm = document.getElementById("add-crm-form");
 const crmStageInput = document.getElementById("crm-stage");
 const crmLostFields = document.getElementById("crm-lost-fields");
 const crmLostReason = document.getElementById("crm-lost-reason");
+const crmRoomInput = document.getElementById("crm-room-type");
+const crmRoomFilter = document.getElementById("crm-room-filter");
+CRM_ROOM_TYPES.forEach(room => {
+  crmRoomInput.add(new Option(room, room));
+  crmRoomFilter.add(new Option(room, room));
+});
 CRM_LOST_REASONS.forEach(reason => crmLostReason.add(new Option(reason, reason)));
 crmStageInput.addEventListener("change", () => syncLostFields(crmStageInput.value, crmLostFields, crmLostReason));
 syncLostFields(crmStageInput.value, crmLostFields, crmLostReason);
@@ -921,7 +955,7 @@ crmForm.addEventListener("submit", async event => {
   try {
     await addDoc(collection(db, "crm_leads"), {
       lineDisplayName, realName, contact: value("crm-contact"),
-      segment: value("crm-segment"), stage, followUpDate, assignee, assigneeEmail,
+      segment: value("crm-segment"), roomType: value("crm-room-type"), stage, followUpDate, assignee, assigneeEmail,
       noteSummary: value("crm-note"), lineUrl: value("crm-line-url"),
       quotedAmount: crmMoney(value("crm-quoted-amount")), dealAmount: crmMoney(value("crm-deal-amount")),
       pinned: false, lostReason, lostReasonNote: stage === "未成交" ? value("crm-lost-note") : "",
@@ -937,7 +971,7 @@ crmForm.addEventListener("submit", async event => {
   }
 });
 
-["crm-stage-filter", "crm-assignee-filter", "crm-segment-filter"].forEach(id =>
+["crm-stage-filter", "crm-assignee-filter", "crm-segment-filter", "crm-room-filter"].forEach(id =>
   document.getElementById(id).addEventListener("change", renderCrmList)
 );
 
@@ -1051,6 +1085,7 @@ function parseCrmText(rawText) {
     if (marker[1] === "LINE名稱") fields.lineDisplayName = value.split(/\r?\n/)[0].trim();
     if (["店名", "品牌", "品牌名", "品牌名稱", "店家名稱", "店名/品牌", "店名／品牌"].includes(marker[1]))
       fields.realName = value.split(/\r?\n/)[0].trim();
+    if (["空間房型", "希望租借空間"].includes(marker[1])) fields.roomType = detectCrmRoomType(value);
     if (marker[1] === "報價金額") fields.quotedAmount = extractCrmAmount(value);
     if (marker[1] === "成交金額") fields.dealAmount = extractCrmAmount(value);
     if (marker[1] === "階段") {
@@ -1117,6 +1152,13 @@ function parseCrmText(rawText) {
   ].filter(([key]) => values[key])
     .map(([key, label]) => label + "：" + values[key]);
   if (noteLines.length) fields.noteSummary = noteLines.join("\n");
+  if (CRM_ROOM_TYPES.includes(values.space)) fields.roomType = values.space;
+  if (!fields.roomType && values.space) fields.roomType = detectCrmRoomType(values.space);
+  if (!fields.roomType) {
+    // 標準範本的空白欄位列出所有房型，移除說明後再辨識。
+    const roomText = text.replace(/希望租借空間[（(][^）)]*[）)]\s*[：:]/g, " ");
+    fields.roomType = detectCrmRoomType(roomText);
+  }
   if (values.quotedAmount) fields.quotedAmount = extractCrmAmount(values.quotedAmount);
   if (values.dealAmount) fields.dealAmount = extractCrmAmount(values.dealAmount);
   if (values.stage && CRM_STAGES.includes(values.stage)) fields.stage = values.stage;
@@ -1147,7 +1189,8 @@ const CRM_PARSED_FIELDS = {
   lineDisplayName: ["crm-line-name", "LINE名稱"], realName: ["crm-real-name", "品牌名"],
   contact: ["crm-contact", "聯絡方式"], noteSummary: ["crm-note", "需求摘要"],
   lineUrl: ["crm-line-url", "對話連結"], quotedAmount: ["crm-quoted-amount", "報價金額"],
-  dealAmount: ["crm-deal-amount", "成交金額"], stage: ["crm-stage", "階段"]
+  dealAmount: ["crm-deal-amount", "成交金額"], stage: ["crm-stage", "階段"],
+  roomType: ["crm-room-type", "空間房型"]
 };
 
 function applyCrmParsedFields(fields, findInput) {
@@ -1263,6 +1306,8 @@ function createCrmEditForm(lead) {
   field("contact", "聯絡方式", "text");
   field("lineUrl", "LINE OA 對話連結", "url");
   field("segment", "客群分類", "select", CRM_SEGMENTS);
+  const room = field("roomType", "空間房型", "select", [["未指定", ""], ...CRM_ROOM_TYPES]);
+  room.input.className = "crm-edit-room-type";
   const stage = field("stage", "階段", "select", CRM_STAGES);
   field("followUpDate", "下次追蹤日", "date", [], { required: true });
   field("assigneeEmail", "負責人", "select", [["選擇負責人", ""], ...allMembers.map(m => [m.name, m.email])]);
@@ -1302,7 +1347,7 @@ function createCrmEditForm(lead) {
     const patch = {
       lineDisplayName: String(draft.lineDisplayName || "").trim(), realName: String(draft.realName || "").trim(),
       contact: String(draft.contact || "").trim(), lineUrl: String(draft.lineUrl || "").trim(),
-      segment: draft.segment, stage: draft.stage,
+      segment: draft.segment, roomType: draft.roomType || "", stage: draft.stage,
       followUpDate: draft.followUpDate, assigneeEmail,
       assignee: allMembers.find(m => m.email === assigneeEmail)?.name || "",
       quotedAmount: crmMoney(draft.quotedAmount), dealAmount: crmMoney(draft.dealAmount),
@@ -1360,19 +1405,63 @@ crmList.addEventListener("paste", event => {
   }, 50));
 });
 
+function calculateCrmRoomReport(leads) {
+  const groups = new Map(CRM_ROOM_TYPES.map(room => [room, { room, inquiries: 0, won: 0, revenue: 0 }]));
+  const unspecified = { room: "未指定", inquiries: 0, won: 0, revenue: 0 };
+  const total = { room: "空間合計", inquiries: 0, won: 0, revenue: 0 };
+  leads.forEach(lead => {
+    const group = groups.get(lead.roomType) || unspecified;
+    group.inquiries++;
+    total.inquiries++;
+    if (lead.stage === "已成交") {
+      const amount = crmMoney(lead.dealAmount);
+      group.won++;
+      group.revenue += amount;
+      total.won++;
+      total.revenue += amount;
+    }
+  });
+  const rows = [...groups.values()];
+  if (unspecified.inquiries) rows.push(unspecified);
+  return { rows, total };
+}
+
+function renderCrmRoomReport(leads) {
+  const { rows, total } = calculateCrmRoomReport(leads);
+  const body = document.getElementById("crm-room-report-body");
+  const foot = document.getElementById("crm-room-report-foot");
+  const percentage = (value, base) => (base ? value / base * 100 : 0).toFixed(1) + "%";
+  function rowFor(group) {
+    const row = document.createElement("tr");
+    const values = [group.room, group.inquiries, group.won, percentage(group.won, group.inquiries),
+      group.revenue.toLocaleString("zh-TW", { maximumFractionDigits: 2 }), percentage(group.revenue, total.revenue)];
+    values.forEach((value, index) => {
+      const cell = document.createElement(index === 0 ? "th" : "td");
+      if (index === 0) cell.scope = "row";
+      cell.textContent = value;
+      row.append(cell);
+    });
+    return row;
+  }
+  body.replaceChildren(...rows.map(rowFor));
+  foot.replaceChildren(rowFor(total));
+}
+
 function renderCrmList() {
   renderCrmKpis();
   renderCrmCharts();
+  renderCrmRoomReport(allCrmLeads);
   const list = document.getElementById("crm-list");
   const stage = document.getElementById("crm-stage-filter").value;
   const assignee = document.getElementById("crm-assignee-filter").value;
   const segment = document.getElementById("crm-segment-filter").value;
+  const room = document.getElementById("crm-room-filter").value;
   const now = new Date();
   const today = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, "0"),
     String(now.getDate()).padStart(2, "0")].join("-");
   const leads = allCrmLeads.filter(lead =>
     (!stage || lead.stage === stage) && (!assignee || lead.assigneeEmail === assignee) &&
-    (!segment || lead.segment === segment)
+    (!segment || lead.segment === segment) && (!room || lead.roomType === room)
   ).sort(compareCrmLeads);
   list.replaceChildren();
   if (!leads.length) {
@@ -1413,6 +1502,7 @@ function renderCrmList() {
     meta.append(tag(lead.segment || "未分類", "tag-dept"), tag(lead.followUpDate || "未設定日期", "tag-date"),
       tag("報價 " + formatCrmMoney(crmQuotedAmount(lead)), "tag-once"),
       tag("成交 " + formatCrmMoney(lead.dealAmount), "tag-date"));
+    if (lead.roomType) meta.append(tag("🏠 " + crmRoomShortName(lead.roomType), "tag-room"));
     const details = document.createElement("p");
     details.className = "crm-details";
     details.textContent = [lead.assignee && "負責人 " + lead.assignee, lead.contact, lead.noteSummary,
