@@ -449,7 +449,7 @@ function populateAssigneeFilter() {
 function renderAll() {
   renderPinned();
   if (currentMode === "list") renderList();
-  else renderCalendar();
+  else if (currentMode === "calendar") renderCalendar();
 }
 
 function renderPinned() {
@@ -701,6 +701,7 @@ function renderCalendar() {
   const prevDays    = new Date(year, month, 0).getDate();
   const filtered    = getCalendarFiltered();
   const mobile      = isMobile();
+  let selectedDetailRendered = false;
 
   for (let i = 0; i < 42; i++) {
     let d, cur = true;
@@ -711,45 +712,64 @@ function renderCalendar() {
     else
       { d = new Date(year, month, i - firstDay + 1); }
 
-    const dateStr  = fmtDate(d);
+    const dateStr = fmtDate(d);
     const dayTasks = filtered.filter(t =>
       getNextDueDate(t, new Date(d.getFullYear(), d.getMonth(), d.getDate())) === dateStr
-    );
-
-    const isSelected = selectedDate === dateStr;
-    const cell = document.createElement("div");
-    cell.className = "day-cell" +
-      (cur ? "" : " other-month") +
-      (isSelected ? " selected" : "");
-    cell.dataset.date = dateStr;
-
-    if (mobile) {
-      const dots = dayTasks.length > 0
-        ? `<div class="day-dots">${dayTasks.slice(0,3).map(t =>
-            `<span class="day-dot${t.pinned ? " pin" : ""}"></span>`
-          ).join("")}${dayTasks.length > 3
-            ? `<span class="day-dot-more">+${dayTasks.length - 3}</span>` : ""}</div>`
-        : "";
-      cell.innerHTML = `<div class="day-num">${d.getDate()}</div>${dots}`;
-
-    } else {
-      cell.innerHTML = `<div class="day-num">${d.getDate()}</div><div class="day-events"></div>`;
-      const evWrap = cell.querySelector(".day-events");
-      dayTasks.slice(0, 2).forEach(t => {
-        const chip = document.createElement("div");
-        chip.className   = "event-chip" + (t.pinned ? " pin" : "");
-        chip.textContent = `${t.assignee}｜${t.title}`;
-        evWrap.appendChild(chip);
-      });
-      if (dayTasks.length > 2) {
-        const more = document.createElement("div");
-        more.className   = "event-chip more";
-        more.textContent = `+${dayTasks.length - 2} 項`;
-        evWrap.appendChild(more);
-      }
+    ).map(task => ({ kind: "task", task }));
+    const dayLeads = allCrmLeads.filter(lead =>
+      !["已成交", "未成交"].includes(lead.stage) && lead.followUpDate === dateStr &&
+      (calendarMember === "全部" || lead.assignee === calendarMember)
+    ).map(lead => ({ kind: "crm", lead }));
+    // 同一天有兩種項目時，先各顯示一筆。
+    const events = [];
+    for (let j = 0; j < Math.max(dayTasks.length, dayLeads.length); j++) {
+      if (dayTasks[j]) events.push(dayTasks[j]);
+      if (dayLeads[j]) events.push(dayLeads[j]);
     }
 
-    if (cur && dayTasks.length > 0) {
+    const cell = document.createElement("div");
+    cell.className = "day-cell" + (cur ? "" : " other-month") +
+      (selectedDate === dateStr ? " selected" : "");
+    cell.dataset.date = dateStr;
+    const number = document.createElement("div");
+    number.className = "day-num";
+    number.textContent = d.getDate();
+    cell.append(number);
+
+    if (mobile && events.length) {
+      const dots = document.createElement("div");
+      dots.className = "day-dots";
+      events.slice(0, 3).forEach(event => {
+        const dot = document.createElement("span");
+        dot.className = "day-dot" + (event.kind === "crm" ? " crm" : event.task.pinned ? " pin" : "");
+        dots.append(dot);
+      });
+      if (events.length > 3) {
+        const more = document.createElement("span");
+        more.className = "day-dot-more";
+        more.textContent = "+" + (events.length - 3);
+        dots.append(more);
+      }
+      cell.append(dots);
+    } else if (!mobile) {
+      const wrap = document.createElement("div");
+      wrap.className = "day-events";
+      events.slice(0, 2).forEach(event => {
+        const chip = document.createElement("div");
+        chip.className = "event-chip" + (event.kind === "crm" ? " crm" : event.task.pinned ? " pin" : "");
+        chip.textContent = calendarEventLabel(event);
+        wrap.append(chip);
+      });
+      if (events.length > 2) {
+        const more = document.createElement("div");
+        more.className = "event-chip more";
+        more.textContent = "+" + (events.length - 2) + " 項";
+        wrap.append(more);
+      }
+      cell.append(wrap);
+    }
+
+    if (cur && events.length) {
       cell.classList.add("has-tasks");
       cell.style.cursor = "pointer";
       cell.addEventListener("click", () => {
@@ -761,30 +781,55 @@ function renderCalendar() {
           selectedDate = dateStr;
           document.querySelectorAll(".day-cell.selected").forEach(c => c.classList.remove("selected"));
           cell.classList.add("selected");
-          showDayDetail(dateStr, dayTasks, { scrollIntoView: !mobile });
+          showDayDetail(dateStr, events, { scrollIntoView: !mobile });
         }
       });
+      if (selectedDate === dateStr) {
+        showDayDetail(dateStr, events);
+        selectedDetailRendered = true;
+      }
     }
-
     grid.appendChild(cell);
+  }
+  if (selectedDate && !selectedDetailRendered) {
+    selectedDate = null;
+    hideDayDetail();
   }
 }
 
-function showDayDetail(dateStr, tasks, options = {}) {
-  const wrap  = document.getElementById("cal-day-detail");
-  const title = document.getElementById("cal-day-detail-title");
-  const list  = document.getElementById("cal-day-task-list");
-  title.textContent = `📅 ${dateStr} 的待辦（${tasks.length} 項）`;
-  list.innerHTML = tasks.map(t => `
-    <li class="cal-day-task-item ${t.done ? "done" : ""}">
-      <span class="cal-day-task-title">${t.done ? "✅" : "⬜"} ${t.title}</span>
-      <span class="cal-day-task-meta">${t.dept}｜👤 ${t.assignee}｜${repeatLabel(t)}</span>
-    </li>
-  `).join("");
-  wrap.style.display = "block";
-  if (options.scrollIntoView) {
-    wrap.scrollIntoView({ behavior: "smooth", block: "nearest" });
+function calendarEventLabel(event) {
+  if (event.kind === "crm") {
+    const lead = event.lead;
+    return "🎪 " + (lead.assignee || "未指派") + "｜" + (lead.lineDisplayName || lead.realName || "未命名客戶");
   }
+  return (event.task.assignee || "未指派") + "｜" + event.task.title;
+}
+
+function showDayDetail(dateStr, events, options = {}) {
+  const wrap = document.getElementById("cal-day-detail");
+  const title = document.getElementById("cal-day-detail-title");
+  const list = document.getElementById("cal-day-task-list");
+  title.textContent = "📅 " + dateStr + "（" + events.length + " 項）";
+  list.replaceChildren();
+  events.forEach(event => {
+    const item = document.createElement("li");
+    item.className = "cal-day-task-item" + (event.kind === "crm" ? " crm" : event.task.done ? " done" : "");
+    const heading = document.createElement("span");
+    heading.className = "cal-day-task-title";
+    const meta = document.createElement("span");
+    meta.className = "cal-day-task-meta";
+    if (event.kind === "crm") {
+      heading.textContent = calendarEventLabel(event);
+      meta.textContent = "客戶追蹤｜" + event.lead.stage;
+    } else {
+      heading.textContent = (event.task.done ? "✅ " : "⬜ ") + event.task.title;
+      meta.textContent = [event.task.dept, "👤 " + event.task.assignee, repeatLabel(event.task)].join("｜");
+    }
+    item.append(heading, meta);
+    list.append(item);
+  });
+  wrap.style.display = "block";
+  if (options.scrollIntoView) wrap.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
 function hideDayDetail() {
@@ -819,10 +864,44 @@ function loadCrmLeads() {
   unsubscribeCrm = onSnapshot(q, snapshot => {
     allCrmLeads = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
     renderCrmList();
+    if (currentMode === "calendar") renderCalendar();
   }, error => console.error("載入客戶追蹤失敗", error));
 }
 
+const CRM_STAGES = ["詢問中", "已報價", "預約場勘", "場勘後追蹤", "已成交", "未成交"];
+const CRM_SEGMENTS = ["品牌商家", "社群個人", "應援策展"];
+const CRM_LOST_REASONS = ["預算／價格超出預期", "檔期無法配合", "空間坪數／設備不符",
+  "品牌內部暫緩／取消", "選了其他場地", "聯繫後無回覆", "其他"];
+const CRM_QUOTED_STAGES = ["已報價", "預約場勘", "場勘後追蹤", "已成交"];
+
+function crmMoney(value) {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : 0;
+}
+
+function crmQuotedAmount(lead) {
+  // 舊資料只有 dealAmount，保留其作為報價的顯示與統計。
+  return crmMoney(lead.quotedAmount ?? lead.dealAmount);
+}
+
+function formatCrmMoney(value) {
+  return "NT$ " + crmMoney(value).toLocaleString("zh-TW", { maximumFractionDigits: 2 });
+}
+
+function syncLostFields(stage, wrap, reason) {
+  const lost = stage === "未成交";
+  wrap.hidden = !lost;
+  reason.required = lost;
+}
+
 const crmForm = document.getElementById("add-crm-form");
+const crmStageInput = document.getElementById("crm-stage");
+const crmLostFields = document.getElementById("crm-lost-fields");
+const crmLostReason = document.getElementById("crm-lost-reason");
+CRM_LOST_REASONS.forEach(reason => crmLostReason.add(new Option(reason, reason)));
+crmStageInput.addEventListener("change", () => syncLostFields(crmStageInput.value, crmLostFields, crmLostReason));
+syncLostFields(crmStageInput.value, crmLostFields, crmLostReason);
+
 crmForm.addEventListener("submit", async event => {
   event.preventDefault();
   if (!isAdmin(currentUser?.email)) return;
@@ -830,8 +909,11 @@ crmForm.addEventListener("submit", async event => {
   const lineDisplayName = value("crm-line-name");
   const realName = value("crm-real-name");
   const followUpDate = value("crm-followup-date");
+  const stage = value("crm-stage");
   if (!lineDisplayName && !realName) return alert("請填寫 LINE 名稱或 BookingPie 姓名");
   if (!followUpDate) return alert("請填寫下次追蹤日");
+  const lostReason = stage === "未成交" ? value("crm-lost-reason") : "";
+  if (stage === "未成交" && !lostReason) return alert("請選擇未成交原因");
   const assigneeEmail = value("crm-assignee");
   const assignee = allMembers.find(m => m.email === assigneeEmail)?.name || "";
   const button = document.getElementById("add-crm-btn");
@@ -839,13 +921,14 @@ crmForm.addEventListener("submit", async event => {
   try {
     await addDoc(collection(db, "crm_leads"), {
       lineDisplayName, realName, contact: value("crm-contact"),
-      segment: value("crm-segment"), stage: value("crm-stage"),
-      followUpDate, assignee, assigneeEmail, noteSummary: value("crm-note"),
-      lineUrl: value("crm-line-url"), dealAmount: Number(value("crm-amount")) || 0,
-      createdBy: currentUser.uid,
-      createdAt: serverTimestamp(), updatedAt: serverTimestamp()
+      segment: value("crm-segment"), stage, followUpDate, assignee, assigneeEmail,
+      noteSummary: value("crm-note"), lineUrl: value("crm-line-url"),
+      quotedAmount: crmMoney(value("crm-quoted-amount")), dealAmount: crmMoney(value("crm-deal-amount")),
+      pinned: false, lostReason, lostReasonNote: stage === "未成交" ? value("crm-lost-note") : "",
+      createdBy: currentUser.uid, createdAt: serverTimestamp(), updatedAt: serverTimestamp()
     });
     crmForm.reset();
+    syncLostFields(crmStageInput.value, crmLostFields, crmLostReason);
   } catch (error) {
     alert("新增客戶失敗，請稍後再試。");
     console.error(error);
@@ -854,29 +937,26 @@ crmForm.addEventListener("submit", async event => {
   }
 });
 
-["crm-stage-filter", "crm-assignee-filter"].forEach(id =>
+["crm-stage-filter", "crm-assignee-filter", "crm-segment-filter"].forEach(id =>
   document.getElementById(id).addEventListener("change", renderCrmList)
 );
 
 function calculateCrmKpis(leads) {
-  const quotedStages = new Set(["已報價", "預約場勘", "場勘後追蹤", "已成交"]);
   const total = leads.length;
-  const quoted = leads.filter(lead => quotedStages.has(lead.stage)).length;
+  const quotedLeads = leads.filter(lead => CRM_QUOTED_STAGES.includes(lead.stage));
   const wonLeads = leads.filter(lead => lead.stage === "已成交");
-  const amount = wonLeads.reduce((sum, lead) => {
-    const value = Number(lead.dealAmount);
-    return sum + (Number.isFinite(value) ? value : 0);
-  }, 0);
-  return { total, quoted, won: wonLeads.length,
-    rate: (total ? wonLeads.length / total * 100 : 0).toFixed(1), amount };
+  return {
+    total, quoted: quotedLeads.length, won: wonLeads.length,
+    rate: (total ? wonLeads.length / total * 100 : 0).toFixed(1),
+    quotedAmount: quotedLeads.reduce((sum, lead) => sum + crmQuotedAmount(lead), 0),
+    amount: wonLeads.reduce((sum, lead) => sum + crmMoney(lead.dealAmount), 0)
+  };
 }
 
 function renderCrmKpis() {
-  const { total, quoted, won, rate, amount } = calculateCrmKpis(allCrmLeads);
-  const values = {
-    total, quoted, won, rate: rate + "%",
-    amount: "NT$ " + amount.toLocaleString("zh-TW", { maximumFractionDigits: 2 })
-  };
+  const { total, quoted, won, rate, quotedAmount, amount } = calculateCrmKpis(allCrmLeads);
+  const values = { total, quoted, won, rate: rate + "%",
+    "quoted-amount": formatCrmMoney(quotedAmount), amount: formatCrmMoney(amount) };
   Object.entries(values).forEach(([key, value]) => {
     document.getElementById("crm-kpi-" + key).textContent = value;
   });
@@ -884,6 +964,7 @@ function renderCrmKpis() {
 
 let crmSegmentChart = null;
 let crmStageChart = null;
+let crmLostChart = null;
 
 function renderCrmCharts() {
   // 隱藏的分頁沒有可供圖表量測的尺寸，切回 CRM 時再繪製。
@@ -897,8 +978,10 @@ function renderCrmCharts() {
   status.hidden = true;
   if (crmSegmentChart) crmSegmentChart.destroy();
   if (crmStageChart) crmStageChart.destroy();
+  if (crmLostChart) crmLostChart.destroy();
   crmSegmentChart = null;
   crmStageChart = null;
+  crmLostChart = null;
 
   const segments = ["品牌商家", "社群個人", "應援策展"];
   const stages = ["詢問中", "已報價", "預約場勘", "場勘後追蹤", "已成交", "未成交"];
@@ -929,6 +1012,21 @@ function renderCrmCharts() {
       responsive: true, maintainAspectRatio: false,
       plugins: { legend: { position: "bottom" } }
     }
+  });
+  const lost = allCrmLeads.filter(lead => lead.stage === "未成交");
+  const reasons = [...new Set([...CRM_LOST_REASONS, ...lost.map(lead => lead.lostReason).filter(Boolean), "未填原因"])];
+  const reasonCounts = reasons.map(reason => lost.filter(lead =>
+    (lead.lostReason || "未填原因") === reason).length);
+  crmLostChart = new window.Chart(document.getElementById("crm-lost-chart"), {
+    type: "bar",
+    data: { labels: reasons, datasets: [{ label: "佔比 (%)",
+      data: reasonCounts.map(count => lost.length ? count / lost.length * 100 : 0),
+      backgroundColor: "#D98B45" }] },
+    options: { indexAxis: "y", responsive: true, maintainAspectRatio: false,
+      scales: { x: { beginAtZero: true, max: 100 } },
+      plugins: { legend: { display: false }, tooltip: { callbacks: {
+        label: context => context.parsed.x.toFixed(1) + "%"
+      } } } }
   });
 }
 
@@ -1032,7 +1130,8 @@ function fillCrmFromPaste() {
   const targets = {
     lineName: ["crm-line-name", "LINE名稱"], realName: ["crm-real-name", "品牌名"],
     contact: ["crm-contact", "聯絡方式"], note: ["crm-note", "需求摘要"],
-    lineUrl: ["crm-line-url", "對話連結"], amount: ["crm-amount", "金額"],
+    lineUrl: ["crm-line-url", "對話連結"],
+    amount: [fields.stage === "已成交" ? "crm-deal-amount" : "crm-quoted-amount", "金額"],
     stage: ["crm-stage", "階段(" + fields.stage + ")"]
   };
   const filled = [];
@@ -1043,6 +1142,7 @@ function fillCrmFromPaste() {
     }
   });
   if (filled.length) {
+    syncLostFields(crmStageInput.value, crmLostFields, crmLostReason);
     quickPaste.value = "";
     status.textContent = "✅ 已自動填入：" + filled.join("、");
   } else {
@@ -1059,18 +1159,135 @@ crmForm.addEventListener("reset", () => {
   document.getElementById("crm-parse-status").textContent = "";
 });
 
+let editingCrmId = null;
+let crmEditDraft = null;
+
+function isCrmClosed(lead) {
+  return ["已成交", "未成交"].includes(lead.stage);
+}
+
+function compareCrmLeads(a, b) {
+  return Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) ||
+    Number(isCrmClosed(a)) - Number(isCrmClosed(b)) ||
+    (a.followUpDate || "9999-12-31").localeCompare(b.followUpDate || "9999-12-31") ||
+    (a.id || "").localeCompare(b.id || "");
+}
+
+function startCrmEdit(lead) {
+  editingCrmId = lead.id;
+  crmEditDraft = { ...lead, quotedAmount: crmQuotedAmount(lead), dealAmount: crmMoney(lead.dealAmount),
+    assigneeEmail: lead.assigneeEmail || allMembers.find(m => m.name === lead.assignee)?.email || "" };
+  renderCrmList();
+}
+
+function createCrmEditForm(lead) {
+  const draft = crmEditDraft;
+  const form = document.createElement("form");
+  form.className = "crm-edit-form";
+  const grid = document.createElement("div");
+  grid.className = "crm-form-grid";
+  function field(key, label, type, choices = [], options = {}) {
+    const wrap = document.createElement("label");
+    wrap.textContent = label;
+    const input = document.createElement(type === "select" ? "select" : type === "textarea" ? "textarea" : "input");
+    if (input.tagName === "INPUT") input.type = type;
+    input.name = key;
+    if (type === "select") {
+      choices.forEach(choice => {
+        const [text, value] = Array.isArray(choice) ? choice : [choice, choice];
+        input.add(new Option(text, value));
+      });
+    }
+    if (type === "number") { input.min = "0"; input.step = "any"; }
+    input.value = draft[key] ?? "";
+    input.required = Boolean(options.required);
+    if (options.wide) wrap.className = "crm-wide";
+    wrap.append(input);
+    grid.append(wrap);
+    const remember = () => { draft[key] = input.value; };
+    input.addEventListener("input", remember);
+    input.addEventListener("change", remember);
+    return { wrap, input };
+  }
+  field("lineDisplayName", "LINE 名稱", "text");
+  field("realName", "品牌名", "text");
+  field("contact", "聯絡方式", "text");
+  field("segment", "客群分類", "select", CRM_SEGMENTS);
+  const stage = field("stage", "階段", "select", CRM_STAGES);
+  field("followUpDate", "下次追蹤日", "date", [], { required: true });
+  field("assigneeEmail", "負責人", "select", [["選擇負責人", ""], ...allMembers.map(m => [m.name, m.email])]);
+  field("quotedAmount", "報價金額 NT$", "number");
+  field("dealAmount", "成交金額 NT$", "number");
+  field("noteSummary", "需求摘要", "textarea", [], { wide: true });
+  const reasons = [["選擇未成交原因", ""], ...CRM_LOST_REASONS];
+  if (draft.lostReason && !CRM_LOST_REASONS.includes(draft.lostReason)) reasons.push(draft.lostReason);
+  const reason = field("lostReason", "未成交原因", "select", reasons, { wide: true });
+  const reasonNote = field("lostReasonNote", "未成交補充說明", "textarea", [], { wide: true });
+  const syncReason = () => {
+    syncLostFields(stage.input.value, reason.wrap, reason.input);
+    reasonNote.wrap.hidden = stage.input.value !== "未成交";
+  };
+  stage.input.addEventListener("change", syncReason);
+  syncReason();
+  const actions = document.createElement("div");
+  actions.className = "crm-edit-actions";
+  const save = document.createElement("button");
+  save.type = "submit";
+  save.className = "primary-btn";
+  save.textContent = "儲存";
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.className = "ghost-btn";
+  cancel.textContent = "取消";
+  cancel.addEventListener("click", () => { editingCrmId = null; crmEditDraft = null; renderCrmList(); });
+  actions.append(save, cancel);
+  form.append(grid, actions);
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!isAdmin(currentUser?.email)) return;
+    if (!String(draft.lineDisplayName || "").trim() && !String(draft.realName || "").trim())
+      return alert("請填寫 LINE 名稱或品牌名");
+    if (draft.stage === "未成交" && !draft.lostReason) return alert("請選擇未成交原因");
+    const assigneeEmail = draft.assigneeEmail || "";
+    const patch = {
+      lineDisplayName: String(draft.lineDisplayName || "").trim(), realName: String(draft.realName || "").trim(),
+      contact: String(draft.contact || "").trim(), segment: draft.segment, stage: draft.stage,
+      followUpDate: draft.followUpDate, assigneeEmail,
+      assignee: allMembers.find(m => m.email === assigneeEmail)?.name || "",
+      quotedAmount: crmMoney(draft.quotedAmount), dealAmount: crmMoney(draft.dealAmount),
+      noteSummary: String(draft.noteSummary || "").trim(),
+      lostReason: draft.stage === "未成交" ? draft.lostReason : "",
+      lostReasonNote: draft.stage === "未成交" ? String(draft.lostReasonNote || "").trim() : "",
+      updatedAt: serverTimestamp()
+    };
+    save.disabled = true;
+    try {
+      await updateDoc(doc(db, "crm_leads", lead.id), patch);
+      editingCrmId = null;
+      crmEditDraft = null;
+      renderCrmList();
+    } catch (error) {
+      alert("儲存客戶失敗，請稍後再試。");
+      console.error(error);
+    } finally { save.disabled = false; }
+  });
+  return form;
+}
+
 function renderCrmList() {
   renderCrmKpis();
   renderCrmCharts();
   const list = document.getElementById("crm-list");
   const stage = document.getElementById("crm-stage-filter").value;
   const assignee = document.getElementById("crm-assignee-filter").value;
+  const segment = document.getElementById("crm-segment-filter").value;
   const now = new Date();
   const today = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, "0"),
     String(now.getDate()).padStart(2, "0")].join("-");
   const leads = allCrmLeads.filter(lead =>
-    (!stage || lead.stage === stage) && (!assignee || lead.assigneeEmail === assignee)
-  );
+    (!stage || lead.stage === stage) && (!assignee || lead.assigneeEmail === assignee) &&
+    (!segment || lead.segment === segment)
+  ).sort(compareCrmLeads);
   list.replaceChildren();
   if (!leads.length) {
     const empty = document.createElement("li");
@@ -1081,7 +1298,12 @@ function renderCrmList() {
   }
   leads.forEach(lead => {
     const item = document.createElement("li");
-    item.className = "task-item crm-item";
+    item.className = "task-item crm-item" + (lead.pinned ? " crm-pinned" : "");
+    if (editingCrmId === lead.id && crmEditDraft && isAdmin(currentUser?.email)) {
+      item.append(createCrmEditForm(lead));
+      list.append(item);
+      return;
+    }
     const content = document.createElement("div");
     content.className = "task-content";
     const heading = document.createElement("div");
@@ -1097,15 +1319,19 @@ function renderCrmList() {
       return span;
     };
     heading.append(tag(lead.stage, "tag-dept"));
-    if (!["已成交", "未成交"].includes(lead.stage) && lead.followUpDate && lead.followUpDate <= today)
+    if (lead.pinned) heading.append(tag("📌 已釘選", "tag-pin"));
+    if (!isCrmClosed(lead) && lead.followUpDate && lead.followUpDate <= today)
       heading.append(tag("⏰ 今日到期", "tag-reminder"));
     const meta = document.createElement("div");
     meta.className = "task-meta";
-    meta.append(tag(lead.segment, "tag-dept"), tag(lead.followUpDate || "未設定日期", "tag-date"));
+    meta.append(tag(lead.segment || "未分類", "tag-dept"), tag(lead.followUpDate || "未設定日期", "tag-date"),
+      tag("報價 " + formatCrmMoney(crmQuotedAmount(lead)), "tag-once"),
+      tag("成交 " + formatCrmMoney(lead.dealAmount), "tag-date"));
     const details = document.createElement("p");
     details.className = "crm-details";
-    details.textContent = [lead.assignee && "負責人 " + lead.assignee, lead.contact, lead.noteSummary]
-      .filter(Boolean).join("\n");
+    details.textContent = [lead.assignee && "負責人 " + lead.assignee, lead.contact, lead.noteSummary,
+      lead.stage === "未成交" && lead.lostReason && "未成交原因：" + lead.lostReason,
+      lead.stage === "未成交" && lead.lostReasonNote].filter(Boolean).join("\n");
     content.append(heading, meta, details);
     if (lead.lineUrl && /^https?:\/\//i.test(lead.lineUrl)) {
       const link = document.createElement("a");
@@ -1119,27 +1345,43 @@ function renderCrmList() {
     item.append(content);
     if (isAdmin(currentUser?.email)) {
       const actions = document.createElement("div");
-      actions.className = "crm-actions";
-      const sold = document.createElement("button");
-      sold.className = "ghost-btn";
-      sold.textContent = "標記已成交";
-      sold.disabled = lead.stage === "已成交";
-      sold.addEventListener("click", () => updateCrmStage(lead.id));
-      const remove = document.createElement("button");
-      remove.className = "ghost-btn";
-      remove.textContent = "刪除";
-      remove.addEventListener("click", () => deleteCrmLead(lead.id));
-      actions.append(sold, remove);
+      actions.className = "row-actions";
+      const action = (text, label, fn) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "icon-btn";
+        button.textContent = text;
+        button.title = label;
+        button.setAttribute("aria-label", label);
+        button.addEventListener("click", fn);
+        actions.append(button);
+      };
+      action("📌", lead.pinned ? "取消釘選" : "釘選", () => toggleCrmPin(lead));
+      action("✏️", "編輯", () => startCrmEdit(lead));
+      if (lead.stage !== "已成交") action("✅", "標記已成交", () => markCrmWon(lead.id));
+      action("🗑", "刪除", () => deleteCrmLead(lead.id));
       item.append(actions);
     }
     list.append(item);
   });
 }
 
-async function updateCrmStage(id) {
+async function toggleCrmPin(lead) {
   if (!isAdmin(currentUser?.email)) return;
   try {
-    await updateDoc(doc(db, "crm_leads", id), { stage: "已成交", updatedAt: serverTimestamp() });
+    await updateDoc(doc(db, "crm_leads", lead.id), { pinned: !lead.pinned, updatedAt: serverTimestamp() });
+  } catch (error) {
+    alert("更新釘選失敗，請稍後再試。");
+    console.error(error);
+  }
+}
+
+async function markCrmWon(id) {
+  if (!isAdmin(currentUser?.email)) return;
+  try {
+    await updateDoc(doc(db, "crm_leads", id), {
+      stage: "已成交", lostReason: "", lostReasonNote: "", updatedAt: serverTimestamp()
+    });
   } catch (error) {
     alert("更新客戶失敗，請稍後再試。");
     console.error(error);

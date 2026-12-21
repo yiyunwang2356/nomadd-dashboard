@@ -288,3 +288,24 @@ header p  { font-size:.8rem; color:#7A6E66; margin-top:2px; }
   .crm-charts { grid-template-columns:1fr; gap:10px; }
   .crm-chart-canvas { height:230px; }
 }
+
+/* 客戶追蹤編輯、釘選與月曆 */
+.crm-kpis { grid-template-columns:repeat(6,minmax(0,1fr)); }
+.crm-form-grid [hidden], .crm-lost-fields[hidden] { display:none !important; }
+.crm-item { align-items:flex-start; }
+.crm-item.crm-pinned { border-color:#C96F16; background:#FFF8F2; }
+.crm-item .row-actions { display:flex; flex-wrap:wrap; gap:4px; }
+.crm-edit-form { width:100%; display:grid; gap:12px; }
+.crm-edit-form .crm-form-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.crm-edit-actions { display:flex; gap:8px; }
+.event-chip.crm { background:#EDE5FA; color:#593A85; font-weight:700; }
+.day-dot.crm { background:#7651A6; }
+.cal-day-task-item.crm { background:#F5EFFF; border-color:#D7C6EB; }
+@media (max-width:860px) {
+  .crm-kpis { grid-template-columns:repeat(3,minmax(0,1fr)); }
+}
+@media (max-width:640px) {
+  .crm-kpis, .crm-edit-form .crm-form-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .crm-edit-form .crm-form-grid { grid-template-columns:1fr; }
+}
+.crm-lost-fields { display:grid; gap:10px; }

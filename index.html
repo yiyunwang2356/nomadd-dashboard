@@ -182,7 +182,8 @@
           <div class="crm-kpi"><span>已報價數</span><strong id="crm-kpi-quoted">0</strong></div>
           <div class="crm-kpi"><span>總成交數</span><strong id="crm-kpi-won">0</strong></div>
           <div class="crm-kpi"><span>成交轉換率</span><strong id="crm-kpi-rate">0.0%</strong></div>
-          <div class="crm-kpi"><span>累計成交金額</span><strong id="crm-kpi-amount">NT$ 0</strong></div>
+          <div class="crm-kpi"><span>累計報價總額</span><strong id="crm-kpi-quoted-amount">NT$ 0</strong></div>
+          <div class="crm-kpi"><span>累計成交總額</span><strong id="crm-kpi-amount">NT$ 0</strong></div>
         </section>
         <section class="crm-charts" aria-label="客戶分析圖表">
           <div class="crm-chart-card">
@@ -192,6 +193,10 @@
           <div class="crm-chart-card">
             <h3>客戶階段分佈</h3>
             <div class="crm-chart-canvas"><canvas id="crm-stage-chart" role="img" aria-label="客戶階段佔比"></canvas></div>
+          </div>
+          <div class="crm-chart-card">
+            <h3>未成交原因分佈</h3>
+            <div class="crm-chart-canvas"><canvas id="crm-lost-chart" role="img" aria-label="未成交原因佔比"></canvas></div>
           </div>
           <p id="crm-chart-status" class="muted" role="status" hidden></p>
         </section>
@@ -219,7 +224,12 @@
             </select></label>
             <label>下次追蹤日<input type="date" id="crm-followup-date" required /></label>
             <label>負責人<select id="crm-assignee"><option value="">選擇負責人</option></select></label>
-            <label>成交金額（選填）<input type="number" id="crm-amount" min="0" step="any" placeholder="成交金額 NT$（選填）" /></label>
+            <label>報價金額（選填）<input type="number" id="crm-quoted-amount" min="0" step="any" placeholder="報價金額 NT$" /></label>
+            <label>成交金額（選填）<input type="number" id="crm-deal-amount" min="0" step="any" placeholder="成交金額 NT$" /></label>
+            <div id="crm-lost-fields" class="crm-wide crm-lost-fields" hidden>
+              <label>未成交原因<select id="crm-lost-reason"><option value="">選擇未成交原因</option></select></label>
+              <label>補充說明<textarea id="crm-lost-note" rows="2" placeholder="補充說明（選填）"></textarea></label>
+            </div>
             <label>LINE OA 對話連結（選填）<input type="url" id="crm-line-url" placeholder="https://" /></label>
             <label class="crm-wide">需求摘要 / LINE 對話重點<textarea id="crm-note" rows="3"></textarea></label>
             <button type="submit" class="primary-btn" id="add-crm-btn">新增客戶</button>
@@ -229,6 +239,9 @@
           <label>階段<select id="crm-stage-filter">
             <option value="">全部階段</option><option>詢問中</option><option>已報價</option>
             <option>預約場勘</option><option>場勘後追蹤</option><option>已成交</option><option>未成交</option>
+          </select></label>
+          <label>客群分類<select id="crm-segment-filter">
+            <option value="">全部客群</option><option>品牌商家</option><option>社群個人</option><option>應援策展</option>
           </select></label>
           <label>負責人<select id="crm-assignee-filter"><option value="">全部負責人</option></select></label>
         </div>
