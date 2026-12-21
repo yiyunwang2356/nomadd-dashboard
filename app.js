@@ -1039,7 +1039,8 @@ function extractCrmAmount(text) {
   return amounts.length ? Math.max(...amounts) : undefined;
 }
 
-function parseCrmQuickPaste(text) {
+function parseCrmText(rawText) {
+  const text = String(rawText ?? "");
   const fields = {};
   // 保留 LINE 外掛的【欄位】格式。
   const markers = [...text.matchAll(/【([^】\r\n]+)】[ \t]*[：:]?[ \t]*/g)];
@@ -1047,11 +1048,17 @@ function parseCrmQuickPaste(text) {
     const end = markers[index + 1]?.index ?? text.length;
     const value = text.slice(marker.index + marker[0].length, end).trim();
     if (!value) return;
-    if (marker[1] === "LINE名稱") fields.lineName = value.split(/\r?\n/)[0].trim();
+    if (marker[1] === "LINE名稱") fields.lineDisplayName = value.split(/\r?\n/)[0].trim();
     if (["店名", "品牌", "品牌名", "品牌名稱", "店家名稱", "店名/品牌", "店名／品牌"].includes(marker[1]))
       fields.realName = value.split(/\r?\n/)[0].trim();
+    if (marker[1] === "報價金額") fields.quotedAmount = extractCrmAmount(value);
+    if (marker[1] === "成交金額") fields.dealAmount = extractCrmAmount(value);
+    if (marker[1] === "階段") {
+      const stage = value.split(/\r?\n/)[0].trim();
+      if (CRM_STAGES.includes(stage)) fields.stage = stage;
+    }
     if (marker[1] === "對話連結") fields.lineUrl = value.match(/https?:\/\/[^\s]+/i)?.[0];
-    if (["需求重點", "近期對話"].includes(marker[1])) fields.note = value;
+    if (["需求重點", "近期對話"].includes(marker[1])) fields.noteSummary = value;
   });
 
   // 僅正規化欄位標籤，保留客戶填寫內容的原始標點。
@@ -1069,7 +1076,10 @@ function parseCrmQuickPaste(text) {
     "期望租借檔期": "dates",
     "希望租借空間": "space",
     "設備租借需求": "equipment",
-    "預約場勘時間": "visit"
+    "預約場勘時間": "visit",
+    "報價金額": "quotedAmount",
+    "成交金額": "dealAmount",
+    "階段": "stage"
   };
   const lines = text.split(/\r?\n/);
   const values = {};
@@ -1088,8 +1098,8 @@ function parseCrmQuickPaste(text) {
     }
   }
 
-  if (!fields.lineName) {
-    fields.lineName = text.match(/^\s*([^\r\n！!，,]{1,40}?)您好(?:[！!，,\s]|$)/)?.[1].trim();
+  if (!fields.lineDisplayName) {
+    fields.lineDisplayName = text.match(/^\s*([^\r\n！!，,]{1,40}?)您好(?:[！!，,\s]|$)/)?.[1].trim();
   }
   if (values.realName) fields.realName = values.realName.split("\n")[0];
   if (hasContactLabel) {
@@ -1106,17 +1116,53 @@ function parseCrmQuickPaste(text) {
     ["equipment", "設備租借需求"], ["visit", "預約場勘時間"]
   ].filter(([key]) => values[key])
     .map(([key, label]) => label + "：" + values[key]);
-  if (noteLines.length) fields.note = noteLines.join("\n");
-  fields.amount = extractCrmAmount(text);
-  if (text.includes("場勘後")) {
+  if (noteLines.length) fields.noteSummary = noteLines.join("\n");
+  if (values.quotedAmount) fields.quotedAmount = extractCrmAmount(values.quotedAmount);
+  if (values.dealAmount) fields.dealAmount = extractCrmAmount(values.dealAmount);
+  if (values.stage && CRM_STAGES.includes(values.stage)) fields.stage = values.stage;
+  // 標準範本的空白欄位與說明文字不應觸發階段更新。
+  const stageText = Object.keys(values).length ? lines.map(line => {
+    if (/為了更精準為您確認檔期與報價|請協助複製以下格式/.test(line)) return "";
+    const match = line.match(/^\s*([^:：]+)[:：](.*)$/);
+    if (!match) return line;
+    const label = match[1].normalize("NFKC").replace(/\s+/g, "").replace(/\([^)]*\)$/, "");
+    return Object.hasOwn(labels, label) ? match[2] : line;
+  }).join("\n") : text;
+  if (!fields.stage && stageText.includes("場勘後")) {
     fields.stage = "場勘後追蹤";
-  } else if (["場勘", "預約看場", "看空間", "看場地"].some(word => text.includes(word)) ||
-      (values.visit && !/^無[。！!]?$/.test(values.visit.trim()))) {
+  } else if (!fields.stage && (["場勘", "預約看場", "看空間", "看場地"].some(word => stageText.includes(word)) ||
+      (values.visit && !/^無[。！!]?$/.test(values.visit.trim())))) {
     fields.stage = "預約場勘";
-  } else if (["報價", "方案費用", "總價"].some(word => text.includes(word))) {
+  } else if (!fields.stage && ["報價", "方案費用", "總價"].some(word => stageText.includes(word))) {
     fields.stage = "已報價";
   }
+  if (fields.quotedAmount === undefined && fields.dealAmount === undefined) {
+    const amount = extractCrmAmount(text);
+    if (amount !== undefined) fields[fields.stage === "已成交" ? "dealAmount" : "quotedAmount"] = amount;
+  }
   return fields;
+}
+
+const CRM_PARSED_FIELDS = {
+  lineDisplayName: ["crm-line-name", "LINE名稱"], realName: ["crm-real-name", "品牌名"],
+  contact: ["crm-contact", "聯絡方式"], noteSummary: ["crm-note", "需求摘要"],
+  lineUrl: ["crm-line-url", "對話連結"], quotedAmount: ["crm-quoted-amount", "報價金額"],
+  dealAmount: ["crm-deal-amount", "成交金額"], stage: ["crm-stage", "階段"]
+};
+
+function applyCrmParsedFields(fields, findInput) {
+  const filled = [];
+  Object.entries(CRM_PARSED_FIELDS).forEach(([key, [id, label]]) => {
+    const value = fields[key];
+    if (value === undefined || value === null || value === "") return;
+    const input = findInput(key, id);
+    if (!input) return;
+    input.value = value;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    filled.push(key === "stage" ? label + "(" + value + ")" : label);
+  });
+  return filled;
 }
 
 const quickPaste = document.getElementById("crm-quick-paste");
@@ -1126,25 +1172,11 @@ function fillCrmFromPaste() {
   const text = quickPaste.value.trim();
   const status = document.getElementById("crm-parse-status");
   if (!text) return;
-  const fields = parseCrmQuickPaste(text);
-  const targets = {
-    lineName: ["crm-line-name", "LINE名稱"], realName: ["crm-real-name", "品牌名"],
-    contact: ["crm-contact", "聯絡方式"], note: ["crm-note", "需求摘要"],
-    lineUrl: ["crm-line-url", "對話連結"],
-    amount: [fields.stage === "已成交" ? "crm-deal-amount" : "crm-quoted-amount", "金額"],
-    stage: ["crm-stage", "階段(" + fields.stage + ")"]
-  };
-  const filled = [];
-  Object.entries(targets).forEach(([key, [id, label]]) => {
-    if (fields[key] !== undefined && fields[key] !== "") {
-      document.getElementById(id).value = fields[key];
-      filled.push(label);
-    }
-  });
+  const filled = applyCrmParsedFields(parseCrmText(text), (_, id) => document.getElementById(id));
   if (filled.length) {
     syncLostFields(crmStageInput.value, crmLostFields, crmLostReason);
     quickPaste.value = "";
-    status.textContent = "✅ 已自動填入：" + filled.join("、");
+    status.textContent = "✅ 已填入：" + filled.join("、");
   } else {
     status.textContent = "未找到可填入的欄位，請確認貼上的格式。";
   }
@@ -1184,6 +1216,23 @@ function createCrmEditForm(lead) {
   const draft = crmEditDraft;
   const form = document.createElement("form");
   form.className = "crm-edit-form";
+  const pasteArea = document.createElement("div");
+  pasteArea.className = "crm-edit-paste";
+  const paste = document.createElement("textarea");
+  paste.className = "crm-edit-quick-paste";
+  paste.rows = 3;
+  paste.placeholder = "貼上客戶最新的 LINE 回覆或外掛文字，可自動拆解更新下方欄位...";
+  const pasteActions = document.createElement("div");
+  pasteActions.className = "crm-parse-actions";
+  const parseButton = document.createElement("button");
+  parseButton.type = "button";
+  parseButton.className = "ghost-btn crm-edit-parse-btn";
+  parseButton.textContent = "一鍵拆解更新欄位";
+  const parseStatus = document.createElement("span");
+  parseStatus.className = "crm-edit-parse-status";
+  parseStatus.setAttribute("role", "status");
+  pasteActions.append(parseButton, parseStatus);
+  pasteArea.append(paste, pasteActions);
   const grid = document.createElement("div");
   grid.className = "crm-form-grid";
   function field(key, label, type, choices = [], options = {}) {
@@ -1212,6 +1261,7 @@ function createCrmEditForm(lead) {
   field("lineDisplayName", "LINE 名稱", "text");
   field("realName", "品牌名", "text");
   field("contact", "聯絡方式", "text");
+  field("lineUrl", "LINE OA 對話連結", "url");
   field("segment", "客群分類", "select", CRM_SEGMENTS);
   const stage = field("stage", "階段", "select", CRM_STAGES);
   field("followUpDate", "下次追蹤日", "date", [], { required: true });
@@ -1241,7 +1291,7 @@ function createCrmEditForm(lead) {
   cancel.textContent = "取消";
   cancel.addEventListener("click", () => { editingCrmId = null; crmEditDraft = null; renderCrmList(); });
   actions.append(save, cancel);
-  form.append(grid, actions);
+  form.append(pasteArea, grid, actions);
   form.addEventListener("submit", async event => {
     event.preventDefault();
     if (!isAdmin(currentUser?.email)) return;
@@ -1251,7 +1301,8 @@ function createCrmEditForm(lead) {
     const assigneeEmail = draft.assigneeEmail || "";
     const patch = {
       lineDisplayName: String(draft.lineDisplayName || "").trim(), realName: String(draft.realName || "").trim(),
-      contact: String(draft.contact || "").trim(), segment: draft.segment, stage: draft.stage,
+      contact: String(draft.contact || "").trim(), lineUrl: String(draft.lineUrl || "").trim(),
+      segment: draft.segment, stage: draft.stage,
       followUpDate: draft.followUpDate, assigneeEmail,
       assignee: allMembers.find(m => m.email === assigneeEmail)?.name || "",
       quotedAmount: crmMoney(draft.quotedAmount), dealAmount: crmMoney(draft.dealAmount),
@@ -1273,6 +1324,41 @@ function createCrmEditForm(lead) {
   });
   return form;
 }
+
+// 行內編輯區會重新渲染，事件統一交由清單處理。
+const crmEditPasteTimers = new WeakMap();
+function fillCrmEditFromPaste(form) {
+  const paste = form.querySelector(".crm-edit-quick-paste");
+  const status = form.querySelector(".crm-edit-parse-status");
+  clearTimeout(crmEditPasteTimers.get(paste));
+  crmEditPasteTimers.delete(paste);
+  const text = paste.value.trim();
+  if (!text) return;
+  const filled = applyCrmParsedFields(parseCrmText(text), key => form.elements.namedItem(key));
+  if (filled.length) {
+    paste.value = "";
+    status.textContent = "✅ 已更新：" + filled.join("、");
+  } else {
+    status.textContent = "未找到可更新的欄位，請確認貼上的格式。";
+  }
+}
+
+const crmList = document.getElementById("crm-list");
+crmList.addEventListener("click", event => {
+  const button = event.target.closest(".crm-edit-parse-btn");
+  const form = button?.closest(".crm-edit-form");
+  if (form) fillCrmEditFromPaste(form);
+});
+crmList.addEventListener("paste", event => {
+  const paste = event.target.closest(".crm-edit-quick-paste");
+  if (!paste) return;
+  const form = paste.closest(".crm-edit-form");
+  if (!form) return;
+  clearTimeout(crmEditPasteTimers.get(paste));
+  crmEditPasteTimers.set(paste, setTimeout(() => {
+    if (form.isConnected) fillCrmEditFromPaste(form);
+  }, 50));
+});
 
 function renderCrmList() {
   renderCrmKpis();
