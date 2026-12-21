@@ -880,6 +880,63 @@ const CRM_ROOM_TYPES = [
   "全館複合包場（Multi-space）"
 ];
 
+// 每列依序為時租、5 小時、日租、週租、雙週租、月租。
+const ROOM_PRICE_LIST = [
+  { room: 0, name: "Exhibition 展覽空間", prices: [600, null, 3500, 18000, 28000, 35000] },
+  { room: 1, name: "Room 01 ㄆㄩ房 (4–6人)", prices: [300, null, 2000, null, null, null] },
+  { room: 2, name: "Room 02 ㄒㄌ房 (2–4人)", prices: [250, null, 1500, null, null, null] },
+  { room: 3, name: "Room 03 ㄈㄈ房 (2–4人)", prices: [400, null, 2000, 9000, 13000, 22000] },
+  { room: 4, name: "Room 04 ㄅㄎ房 (4–8人)", prices: [600, null, 3500, null, null, null] },
+  { room: 6, name: "全包場 (包含所有分區)", prices: [null, null, 12000, 60000, 80000, 100000] },
+  { room: 6, name: "全包場 (不含ㄈㄈ房)", prices: [null, null, 10000, 45000, 60000, 80000] },
+  { room: 6, name: "全包場 (不含ㄅㄎ房)", prices: [null, null, 9000, 52000, 65000, 90000] }
+];
+const ROOM_PRICE_LABELS = ["時租", "5H", "日租", "週租", "雙週租", "月租"];
+const ROOM_PRICE_HINTS = Object.fromEntries(CRM_ROOM_TYPES.map((room, index) => [
+  room, ROOM_PRICE_LIST.filter(row => row.room === index).map(row =>
+    row.name + "｜" + row.prices.map((price, i) =>
+      ROOM_PRICE_LABELS[i] + " " + formatRoomPrice(price)).join(" · "))
+]));
+
+function formatRoomPrice(price) {
+  return price === null ? "—" : "$" + price.toLocaleString("zh-TW");
+}
+
+function renderCrmRoomPriceHints(chips, hint) {
+  const rooms = selectedCrmRooms(chips);
+  const lines = rooms.flatMap(room => ROOM_PRICE_HINTS[room] || []);
+  hint.replaceChildren();
+  lines.forEach(line => {
+    const p = document.createElement("p");
+    p.textContent = line;
+    hint.append(p);
+  });
+  if (rooms.length && !lines.length) {
+    const p = document.createElement("p");
+    p.textContent = "所選房型尚無價目表定價。";
+    hint.append(p);
+  }
+  hint.hidden = !rooms.length;
+}
+
+function renderRoomPriceTable() {
+  const body = document.getElementById("crm-pricing-body");
+  body.replaceChildren(...ROOM_PRICE_LIST.map(entry => {
+    const row = document.createElement("tr");
+    const name = document.createElement("th");
+    name.scope = "row";
+    name.textContent = entry.name;
+    row.append(name);
+    entry.prices.forEach((price, index) => {
+      const cell = document.createElement("td");
+      cell.className = price === null ? "" : index < 3 ? "price-base" : index === 3 ? "price-plan" : "price-reference";
+      cell.textContent = formatRoomPrice(price);
+      row.append(cell);
+    });
+    return row;
+  }));
+}
+
 function getCrmRoomTypes(lead) {
   const values = Array.isArray(lead.roomTypes) ? lead.roomTypes : lead.roomType ? [lead.roomType] : [];
   return [...new Set(values.filter(value => typeof value === "string" && value.trim()))];
@@ -957,6 +1014,10 @@ const crmLostReason = document.getElementById("crm-lost-reason");
 const crmRoomInput = document.getElementById("crm-room-type");
 const crmRoomFilter = document.getElementById("crm-room-filter");
 renderCrmRoomChips(crmRoomInput);
+const crmRoomPriceHints = document.getElementById("crm-room-price-hints");
+crmRoomInput.addEventListener("change", () => renderCrmRoomPriceHints(crmRoomInput, crmRoomPriceHints));
+renderCrmRoomPriceHints(crmRoomInput, crmRoomPriceHints);
+renderRoomPriceTable();
 CRM_ROOM_TYPES.forEach(room => crmRoomFilter.add(new Option(room, room)));
 CRM_LOST_REASONS.forEach(reason => crmLostReason.add(new Option(reason, reason)));
 crmStageInput.addEventListener("change", () => syncLostFields(crmStageInput.value, crmLostFields, crmLostReason));
@@ -1311,6 +1372,7 @@ quickPaste.addEventListener("paste", () => {
 });
 document.getElementById("crm-parse-btn").addEventListener("click", fillCrmFromPaste);
 crmForm.addEventListener("reset", () => {
+  queueMicrotask(() => renderCrmRoomPriceHints(crmRoomInput, crmRoomPriceHints));
   clearTimeout(crmPasteTimer);
   document.getElementById("crm-parse-status").textContent = "";
 });
@@ -1394,8 +1456,14 @@ function createCrmEditForm(lead) {
   const roomChips = document.createElement("div");
   roomChips.className = "crm-room-chips crm-edit-room-type";
   renderCrmRoomChips(roomChips, draft.roomTypes || []);
-  roomChips.addEventListener("change", () => { draft.roomTypes = selectedCrmRooms(roomChips); });
-  roomField.append(roomLegend, roomChips);
+  const roomHints = document.createElement("div");
+  roomHints.className = "crm-price-hints crm-edit-price-hints";
+  roomChips.addEventListener("change", () => {
+    draft.roomTypes = selectedCrmRooms(roomChips);
+    renderCrmRoomPriceHints(roomChips, roomHints);
+  });
+  renderCrmRoomPriceHints(roomChips, roomHints);
+  roomField.append(roomLegend, roomChips, roomHints);
   grid.append(roomField);
   const stage = field("stage", "階段", "select", CRM_STAGES);
   field("followUpDate", "下次追蹤日", "date", [], { required: true });
@@ -1556,9 +1624,85 @@ function renderCrmRoomReport(leads) {
   foot.replaceChildren(rowFor(total));
 }
 
+function groupCrmUpcoming(leads, now = new Date()) {
+  const today = fmtDate(now);
+  const tomorrow = fmtDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1));
+  const weekEnd = fmtDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 7));
+  const groups = [
+    { label: "🔴 已逾期", className: "overdue", leads: [] },
+    { label: "🟠 今明到期", className: "soon", leads: [] },
+    { label: "🟢 近 7 天", className: "week", leads: [] }
+  ];
+  leads.forEach(lead => {
+    const date = lead.followUpDate;
+    if (isCrmClosed(lead) || !/^\d{4}-\d{2}-\d{2}$/.test(date || "")) return;
+    if (date < today) groups[0].leads.push(lead);
+    else if (date <= tomorrow) groups[1].leads.push(lead);
+    else if (date <= weekEnd) groups[2].leads.push(lead);
+  });
+  groups.forEach(group => group.leads.sort((a, b) => a.followUpDate.localeCompare(b.followUpDate)));
+  return groups;
+}
+
+function renderCrmUpcoming(leads) {
+  const list = document.getElementById("crm-upcoming-list");
+  const groups = groupCrmUpcoming(leads);
+  list.replaceChildren();
+  if (!groups.some(group => group.leads.length)) {
+    const empty = document.createElement("p");
+    empty.className = "empty";
+    empty.textContent = "目前沒有近期需追蹤的客戶";
+    list.append(empty);
+    return;
+  }
+  groups.forEach(group => {
+    const section = document.createElement("div");
+    section.className = "crm-upcoming-group";
+    const label = document.createElement("span");
+    label.className = "crm-upcoming-label " + group.className;
+    label.textContent = group.label + " · " + group.leads.length + " 筆";
+    section.append(label);
+    group.leads.forEach(lead => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "crm-upcoming-entry";
+      button.dataset.leadId = lead.id;
+      button.textContent = [lead.realName || lead.lineDisplayName || "未命名客戶",
+        lead.followUpDate, lead.assignee || "未指派"].join("｜");
+      section.append(button);
+    });
+    list.append(section);
+  });
+}
+
+function focusCrmLead(id) {
+  let card = document.getElementById("crm-lead-" + id);
+  if (!card) {
+    ["crm-stage-filter", "crm-assignee-filter", "crm-segment-filter", "crm-room-filter"].forEach(filter => {
+      document.getElementById(filter).value = "";
+    });
+    renderCrmList();
+    card = document.getElementById("crm-lead-" + id);
+  }
+  if (!card) return;
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  card.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "center" });
+  card.classList.remove("crm-lead-highlight");
+  // 重新觸發重複點擊同一筆時的動畫。
+  void card.offsetWidth;
+  card.classList.add("crm-lead-highlight");
+  setTimeout(() => card.classList.remove("crm-lead-highlight"), 2000);
+}
+
+document.getElementById("crm-upcoming-list").addEventListener("click", event => {
+  const button = event.target.closest(".crm-upcoming-entry");
+  if (button) focusCrmLead(button.dataset.leadId);
+});
+
 function renderCrmList() {
   renderCrmKpis();
   renderCrmCharts();
+  renderCrmUpcoming(allCrmLeads);
   renderCrmRoomReport(allCrmLeads);
   const list = document.getElementById("crm-list");
   const stage = document.getElementById("crm-stage-filter").value;
@@ -1583,6 +1727,7 @@ function renderCrmList() {
   }
   leads.forEach(lead => {
     const item = document.createElement("li");
+    item.id = "crm-lead-" + lead.id;
     item.className = "task-item crm-item" + (lead.pinned ? " crm-pinned" : "");
     if (editingCrmId === lead.id && crmEditDraft && isAdmin(currentUser?.email)) {
       item.append(createCrmEditForm(lead));

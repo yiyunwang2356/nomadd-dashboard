@@ -198,7 +198,25 @@
             <h3>未成交原因分佈</h3>
             <div class="crm-chart-canvas"><canvas id="crm-lost-chart" role="img" aria-label="未成交原因佔比"></canvas></div>
           </div>
+          <div class="crm-chart-card crm-upcoming-card">
+            <h3>近期需追蹤</h3>
+            <div id="crm-upcoming-list" class="crm-upcoming-list"></div>
+          </div>
           <p id="crm-chart-status" class="muted" role="status" hidden></p>
+        </section>
+        <section class="crm-pricing-card" aria-labelledby="crm-pricing-title">
+          <h3 id="crm-pricing-title">空間租用價目表</h3>
+          <p class="crm-pricing-note">深色標示為基礎定價，橘色／藍色標示為方案或推算參考價。</p>
+          <div class="crm-table-scroll">
+            <table class="crm-room-table crm-pricing-table">
+              <thead><tr>
+                <th scope="col">空間分區 / 方案</th><th scope="col">時租 (/H)</th><th scope="col">時租 (/5H)</th>
+                <th scope="col">日租 (/D)</th><th scope="col">週租 (/W)</th>
+                <th scope="col">雙週租 (/2W)</th><th scope="col">月租 (/M)</th>
+              </tr></thead>
+              <tbody id="crm-pricing-body"></tbody>
+            </table>
+          </div>
         </section>
         <section class="crm-room-report" aria-labelledby="crm-room-report-title">
           <h3 id="crm-room-report-title">【模組二】空間房型成交分佈與營收貢獻統計</h3>
@@ -240,6 +258,7 @@
             <fieldset class="crm-room-field crm-wide">
               <legend>空間房型（可複選）</legend>
               <div id="crm-room-type" class="crm-room-chips"></div>
+              <div id="crm-room-price-hints" class="crm-price-hints" hidden></div>
             </fieldset>
             <label>階段<select id="crm-stage">
               <option>詢問中</option><option>已報價</option><option>預約場勘</option>

@@ -363,3 +363,38 @@ header p  { font-size:.8rem; color:#7A6E66; margin-top:2px; }
   padding:10px 12px; font-size:.88rem; font-weight:700; }
 .crm-repeat-banner[hidden] { display:none !important; }
 .tag-repeat-customer { background:#FFF3E8; color:#A9530A; }
+
+/* 近期需追蹤與空間價目 */
+.crm-charts { align-items:stretch; }
+.crm-upcoming-list { max-height:280px; overflow-y:auto; }
+.crm-upcoming-group + .crm-upcoming-group { margin-top:12px; }
+.crm-upcoming-label { display:inline-block; font-size:.75rem; font-weight:700; border-radius:20px; padding:3px 9px; }
+.crm-upcoming-label.overdue { background:#FDE8E5; color:#A82F25; }
+.crm-upcoming-label.soon { background:#FFF0DE; color:#A9530A; }
+.crm-upcoming-label.week { background:#EDF5EA; color:#426B45; }
+.crm-upcoming-entry { display:block; width:100%; text-align:left; background:none; border:0;
+  color:#4B443D; padding:6px 4px; font:inherit; font-size:.82rem; cursor:pointer; overflow-wrap:anywhere; }
+.crm-upcoming-entry:hover { color:#C96F16; text-decoration:underline; }
+.crm-lead-highlight { animation:crm-lead-highlight 2s ease-out; }
+@keyframes crm-lead-highlight {
+  0%,35% { background:#FFF0DE; border-color:#C96F16; }
+  100% { background:#fff; }
+}
+.crm-pricing-card { background:#fff; border:1px solid #E7DDD0; border-radius:14px;
+  padding:16px; margin-bottom:20px; color:#4B443D; }
+.crm-pricing-card h3 { font-size:1rem; color:#C96F16; margin-bottom:5px; }
+.crm-pricing-note, .crm-price-hints { font-size:.8rem; color:#7A6E66; line-height:1.5; }
+.crm-pricing-note { margin-bottom:12px; }
+.crm-pricing-table td { font-weight:700; }
+.crm-pricing-table .price-base { color:#4B443D; }
+.crm-pricing-table .price-plan { color:#A9530A; }
+.crm-pricing-table .price-reference { color:#2B6CB0; }
+.crm-price-hints { margin-top:8px; overflow-wrap:anywhere; }
+.crm-price-hints[hidden] { display:none !important; }
+.crm-edit-price-hints { margin-top:0; }
+@media (max-width:640px) {
+  .crm-pricing-card { padding:12px; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .crm-lead-highlight { animation:none; border-color:#C96F16; }
+}
