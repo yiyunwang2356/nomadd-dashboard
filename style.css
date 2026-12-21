@@ -214,3 +214,38 @@ header p  { font-size:.8rem; color:#7A6E66; margin-top:2px; }
   .cal-member-tabs { gap:4px; }
   .cal-tab-btn   { padding:4px 10px; font-size:.75rem; }
 }
+
+/* 客戶追蹤 */
+.crm-mode .tabs, .crm-mode #add-task-form, .crm-mode #task-main-grid,
+.crm-mode .toolbar select { display:none !important; }
+#add-crm-form { background:#fff; border:1px solid #E7DDD0; border-radius:14px;
+  padding:20px; margin-bottom:20px; }
+#add-crm-form .panel-title { grid-column:1 / -1; margin-bottom:0; }
+#add-crm-form { gap:12px; }
+.crm-form-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+.crm-form-grid label, .crm-filters label { display:flex; flex-direction:column; gap:5px;
+  font-size:.82rem; font-weight:600; color:#4B443D; min-width:0; }
+.crm-form-grid input, .crm-form-grid select, .crm-form-grid textarea, .crm-filters select {
+  width:100%; min-width:0; border:1.5px solid #E7DDD0; border-radius:8px;
+  padding:9px 10px; font:inherit; background:#fff; color:#2C2520; }
+.crm-form-grid textarea { resize:vertical; }
+.crm-wide { grid-column:1 / -1; }
+.crm-form-grid .primary-btn { align-self:end; }
+.crm-filters { display:flex; gap:12px; margin:0 0 16px; }
+.crm-filters label { flex:0 1 200px; }
+.crm-item { justify-content:space-between; }
+.crm-item .task-content { min-width:0; overflow-wrap:anywhere; }
+.crm-details { white-space:pre-wrap; font-size:.85rem; color:#4B443D; margin-top:8px; line-height:1.5; }
+.crm-actions { display:flex; gap:6px; flex-wrap:wrap; }
+.crm-link { display:inline-block; text-decoration:none; margin-top:8px; }
+.crm-actions button:disabled { opacity:.5; cursor:default; }
+@media (max-width:860px) {
+  .crm-form-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media (max-width:640px) {
+  .crm-form-grid { grid-template-columns:1fr; }
+  .crm-filters { flex-wrap:wrap; }
+  .crm-filters label { flex:1 1 140px; }
+  .crm-item { flex-direction:column; }
+  .crm-actions { width:100%; }
+}

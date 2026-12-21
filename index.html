@@ -55,6 +55,7 @@
         </select>
         <button class="mode-btn active" id="listModeBtn" onclick="switchMode('list')">清單</button>
         <button class="mode-btn" id="calendarModeBtn" onclick="switchMode('calendar')">月曆</button>
+        <button class="mode-btn" id="crmModeBtn" onclick="switchMode('crm')">客戶追蹤</button>
       </div>
 
       <div class="tabs">
@@ -138,7 +139,7 @@
         <div id="type-hint" class="type-hint">🔁 每週重複：進入新的一週後，會自動取消完成勾選</div>
       </div>
 
-      <div class="main-grid">
+      <div class="main-grid" id="task-main-grid">
         <aside class="pinned-panel">
           <div class="panel-title">📌 緊急待辦</div>
           <div id="pinned-list" class="pinned-list"></div>
@@ -171,6 +172,37 @@
             </div>
           </div>
         </section>
+      </div>
+
+      <div id="crm-view" style="display:none;">
+        <form id="add-crm-form" style="display:none;">
+          <div class="panel-title">➕ 新增客戶追蹤</div>
+          <div class="crm-form-grid">
+            <label>LINE 顯示名稱<input id="crm-line-name" placeholder="LINE 顯示名稱" /></label>
+            <label>BookingPie 姓名或品牌<input id="crm-real-name" placeholder="姓名或品牌名" /></label>
+            <label>聯絡方式（選填）<input id="crm-contact" placeholder="Email 或電話" /></label>
+            <label>客戶類型<select id="crm-segment">
+              <option>品牌商家</option><option>社群個人</option><option>應援策展</option>
+            </select></label>
+            <label>階段<select id="crm-stage">
+              <option>詢問中</option><option>已報價</option><option>預約場勘</option>
+              <option>場勘後追蹤</option><option>已成交</option><option>未成交</option>
+            </select></label>
+            <label>下次追蹤日<input type="date" id="crm-followup-date" required /></label>
+            <label>負責人<select id="crm-assignee"><option value="">選擇負責人</option></select></label>
+            <label>LINE OA 對話連結（選填）<input type="url" id="crm-line-url" placeholder="https://" /></label>
+            <label class="crm-wide">需求摘要 / LINE 對話重點<textarea id="crm-note" rows="3"></textarea></label>
+            <button type="submit" class="primary-btn" id="add-crm-btn">新增客戶</button>
+          </div>
+        </form>
+        <div class="crm-filters">
+          <label>階段<select id="crm-stage-filter">
+            <option value="">全部階段</option><option>詢問中</option><option>已報價</option>
+            <option>預約場勘</option><option>場勘後追蹤</option><option>已成交</option><option>未成交</option>
+          </select></label>
+          <label>負責人<select id="crm-assignee-filter"><option value="">全部負責人</option></select></label>
+        </div>
+        <ul id="crm-list" class="task-list"></ul>
       </div>
     </div>
   </div>

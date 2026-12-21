@@ -36,6 +36,8 @@ let newTaskPinned  = false;
 let currentMonth   = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
 let allTasks       = [];
 let allMembers     = [];
+let allCrmLeads    = [];
+let unsubscribeCrm = null;
 let calendarMember = "全部";
 let selectedDate   = null;
 let handledAuthUid = null;
@@ -160,10 +162,12 @@ async function handleSignedInUser(user) {
 
   const adminCheck = isAdmin(user.email);
   document.getElementById("add-task-form").style.display = adminCheck ? "block" : "none";
+  document.getElementById("add-crm-form").style.display = adminCheck ? "grid" : "none";
   // 初始化欄位顯示
   onTypeChange();
   loadMembers();
   loadTasks();
+  loadCrmLeads();
 }
 
 onAuthStateChanged(auth, async user => {
@@ -171,6 +175,9 @@ onAuthStateChanged(auth, async user => {
     await handleSignedInUser(user);
   } else {
     currentUser = null;
+    if (unsubscribeCrm) unsubscribeCrm();
+    unsubscribeCrm = null;
+    allCrmLeads = [];
     handledAuthUid = null;
     document.getElementById("login-screen").style.display = "flex";
     document.getElementById("main-app").style.display     = "none";
@@ -188,6 +195,18 @@ function loadMembers() {
       allMembers.map(m => `<option value="${m.name}" data-email="${m.email}">${m.name}</option>`).join("");
     if (cur) sel.value = cur;
 
+    const crmAssignee = document.getElementById("crm-assignee");
+    const crmFilter = document.getElementById("crm-assignee-filter");
+    const selectedAssignee = crmAssignee.value;
+    const selectedFilter = crmFilter.value;
+    crmAssignee.replaceChildren(new Option("選擇負責人", ""));
+    crmFilter.replaceChildren(new Option("全部負責人", ""));
+    allMembers.forEach(m => {
+      crmAssignee.add(new Option(m.name, m.email));
+      crmFilter.add(new Option(m.name, m.email));
+    });
+    crmAssignee.value = selectedAssignee;
+    crmFilter.value = selectedFilter;
     renderCalendarMemberTabs();
   });
 }
@@ -346,6 +365,10 @@ document.getElementById("dept-filter").addEventListener("change", e => {
 
 window.switchMode = mode => {
   currentMode = mode;
+  document.getElementById("main-app").classList.toggle("crm-mode", mode === "crm");
+  document.getElementById("crm-view").style.display = mode === "crm" ? "block" : "none";
+  document.getElementById("crmModeBtn").classList.toggle("active", mode === "crm");
+  if (mode === "crm") renderCrmList();
   document.getElementById("list-view").style.display     = mode === "list" ? "block" : "none";
   document.getElementById("calendar-view").style.display = mode === "calendar" ? "block" : "none";
   document.getElementById("listModeBtn").classList.toggle("active",     mode === "list");
@@ -786,4 +809,144 @@ function getWeekStart(date) {
 
 function getMonthKey(date) {
   return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,"0")}`;
+}
+
+// ─── 客戶追蹤 ──────────────────────────────────────
+function loadCrmLeads() {
+  if (unsubscribeCrm) unsubscribeCrm();
+  const q = query(collection(db, "crm_leads"), orderBy("followUpDate", "asc"));
+  unsubscribeCrm = onSnapshot(q, snapshot => {
+    allCrmLeads = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+    renderCrmList();
+  }, error => console.error("載入客戶追蹤失敗", error));
+}
+
+const crmForm = document.getElementById("add-crm-form");
+crmForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  if (!isAdmin(currentUser?.email)) return;
+  const value = id => document.getElementById(id).value.trim();
+  const lineDisplayName = value("crm-line-name");
+  const realName = value("crm-real-name");
+  const followUpDate = value("crm-followup-date");
+  if (!lineDisplayName && !realName) return alert("請填寫 LINE 名稱或 BookingPie 姓名");
+  if (!followUpDate) return alert("請填寫下次追蹤日");
+  const assigneeEmail = value("crm-assignee");
+  const assignee = allMembers.find(m => m.email === assigneeEmail)?.name || "";
+  const button = document.getElementById("add-crm-btn");
+  button.disabled = true;
+  try {
+    await addDoc(collection(db, "crm_leads"), {
+      lineDisplayName, realName, contact: value("crm-contact"),
+      segment: value("crm-segment"), stage: value("crm-stage"),
+      followUpDate, assignee, assigneeEmail, noteSummary: value("crm-note"),
+      lineUrl: value("crm-line-url"), createdBy: currentUser.uid,
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp()
+    });
+    crmForm.reset();
+  } catch (error) {
+    alert("新增客戶失敗，請稍後再試。");
+    console.error(error);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+["crm-stage-filter", "crm-assignee-filter"].forEach(id =>
+  document.getElementById(id).addEventListener("change", renderCrmList)
+);
+
+function renderCrmList() {
+  const list = document.getElementById("crm-list");
+  const stage = document.getElementById("crm-stage-filter").value;
+  const assignee = document.getElementById("crm-assignee-filter").value;
+  const now = new Date();
+  const today = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, "0"),
+    String(now.getDate()).padStart(2, "0")].join("-");
+  const leads = allCrmLeads.filter(lead =>
+    (!stage || lead.stage === stage) && (!assignee || lead.assigneeEmail === assignee)
+  );
+  list.replaceChildren();
+  if (!leads.length) {
+    const empty = document.createElement("li");
+    empty.className = "empty";
+    empty.textContent = "目前沒有符合條件的客戶";
+    list.append(empty);
+    return;
+  }
+  leads.forEach(lead => {
+    const item = document.createElement("li");
+    item.className = "task-item crm-item";
+    const content = document.createElement("div");
+    content.className = "task-content";
+    const heading = document.createElement("div");
+    heading.className = "task-title-row";
+    const title = document.createElement("span");
+    title.className = "task-title";
+    title.textContent = [lead.lineDisplayName, lead.realName].filter(Boolean).join(" / ");
+    heading.append(title);
+    const tag = (text, className) => {
+      const span = document.createElement("span");
+      span.className = "tag " + className;
+      span.textContent = text;
+      return span;
+    };
+    heading.append(tag(lead.stage, "tag-dept"));
+    if (!["已成交", "未成交"].includes(lead.stage) && lead.followUpDate && lead.followUpDate <= today)
+      heading.append(tag("⏰ 今日到期", "tag-reminder"));
+    const meta = document.createElement("div");
+    meta.className = "task-meta";
+    meta.append(tag(lead.segment, "tag-dept"), tag(lead.followUpDate || "未設定日期", "tag-date"));
+    const details = document.createElement("p");
+    details.className = "crm-details";
+    details.textContent = [lead.assignee && "負責人 " + lead.assignee, lead.contact, lead.noteSummary]
+      .filter(Boolean).join("\n");
+    content.append(heading, meta, details);
+    if (lead.lineUrl && /^https?:\/\//i.test(lead.lineUrl)) {
+      const link = document.createElement("a");
+      link.className = "ghost-btn crm-link";
+      link.href = lead.lineUrl;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = "開 LINE";
+      content.append(link);
+    }
+    item.append(content);
+    if (isAdmin(currentUser?.email)) {
+      const actions = document.createElement("div");
+      actions.className = "crm-actions";
+      const sold = document.createElement("button");
+      sold.className = "ghost-btn";
+      sold.textContent = "標記已成交";
+      sold.disabled = lead.stage === "已成交";
+      sold.addEventListener("click", () => updateCrmStage(lead.id));
+      const remove = document.createElement("button");
+      remove.className = "ghost-btn";
+      remove.textContent = "刪除";
+      remove.addEventListener("click", () => deleteCrmLead(lead.id));
+      actions.append(sold, remove);
+      item.append(actions);
+    }
+    list.append(item);
+  });
+}
+
+async function updateCrmStage(id) {
+  if (!isAdmin(currentUser?.email)) return;
+  try {
+    await updateDoc(doc(db, "crm_leads", id), { stage: "已成交", updatedAt: serverTimestamp() });
+  } catch (error) {
+    alert("更新客戶失敗，請稍後再試。");
+    console.error(error);
+  }
+}
+
+async function deleteCrmLead(id) {
+  if (!isAdmin(currentUser?.email) || !confirm("確定刪除此筆客戶追蹤？")) return;
+  try {
+    await deleteDoc(doc(db, "crm_leads", id));
+  } catch (error) {
+    alert("刪除客戶失敗，請稍後再試。");
+    console.error(error);
+  }
 }
