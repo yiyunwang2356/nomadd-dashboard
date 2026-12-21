@@ -932,6 +932,15 @@ function renderCrmCharts() {
   });
 }
 
+function extractCrmAmount(text) {
+  const pattern = /(?:NT\s*\x24|\x24)\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*(萬|元)?|(?<![\d.,])(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*(萬|元)/gi;
+  const amounts = [...text.normalize("NFKC").matchAll(pattern)].map(match => {
+    const number = Number(((match[1] || match[4]) + (match[2] || match[5] || "")).replace(/,/g, ""));
+    return number * ((match[3] || match[6]) === "萬" ? 10000 : 1);
+  }).filter(Number.isFinite);
+  return amounts.length ? Math.max(...amounts) : undefined;
+}
+
 function parseCrmQuickPaste(text) {
   const fields = {};
   // 保留 LINE 外掛的【欄位】格式。
@@ -941,6 +950,8 @@ function parseCrmQuickPaste(text) {
     const value = text.slice(marker.index + marker[0].length, end).trim();
     if (!value) return;
     if (marker[1] === "LINE名稱") fields.lineName = value.split(/\r?\n/)[0].trim();
+    if (["店名", "品牌", "品牌名", "品牌名稱", "店家名稱", "店名/品牌", "店名／品牌"].includes(marker[1]))
+      fields.realName = value.split(/\r?\n/)[0].trim();
     if (marker[1] === "對話連結") fields.lineUrl = value.match(/https?:\/\/[^\s]+/i)?.[0];
     if (["需求重點", "近期對話"].includes(marker[1])) fields.note = value;
   });
@@ -949,6 +960,13 @@ function parseCrmQuickPaste(text) {
   const labels = {
     "預計進駐品牌/公司名稱": "realName",
     "品牌名稱": "realName",
+    "品牌": "realName",
+    "品牌名": "realName",
+    "店名": "realName",
+    "店家名稱": "realName",
+    "公司名稱": "realName",
+    "店名/品牌": "realName",
+    "品牌/店名": "realName",
     "聯繫人/聯絡方式": "contact",
     "期望租借檔期": "dates",
     "希望租借空間": "space",
@@ -991,7 +1009,15 @@ function parseCrmQuickPaste(text) {
   ].filter(([key]) => values[key])
     .map(([key, label]) => label + "：" + values[key]);
   if (noteLines.length) fields.note = noteLines.join("\n");
-  if (values.visit && !/^無[。！!]?$/.test(values.visit.trim())) fields.stage = "預約場勘";
+  fields.amount = extractCrmAmount(text);
+  if (text.includes("場勘後")) {
+    fields.stage = "場勘後追蹤";
+  } else if (["場勘", "預約看場", "看空間", "看場地"].some(word => text.includes(word)) ||
+      (values.visit && !/^無[。！!]?$/.test(values.visit.trim()))) {
+    fields.stage = "預約場勘";
+  } else if (["報價", "方案費用", "總價"].some(word => text.includes(word))) {
+    fields.stage = "已報價";
+  }
   return fields;
 }
 
@@ -1006,11 +1032,12 @@ function fillCrmFromPaste() {
   const targets = {
     lineName: ["crm-line-name", "LINE名稱"], realName: ["crm-real-name", "品牌名"],
     contact: ["crm-contact", "聯絡方式"], note: ["crm-note", "需求摘要"],
-    lineUrl: ["crm-line-url", "對話連結"], stage: ["crm-stage", "階段(預約場勘)"]
+    lineUrl: ["crm-line-url", "對話連結"], amount: ["crm-amount", "金額"],
+    stage: ["crm-stage", "階段(" + fields.stage + ")"]
   };
   const filled = [];
   Object.entries(targets).forEach(([key, [id, label]]) => {
-    if (fields[key]) {
+    if (fields[key] !== undefined && fields[key] !== "") {
       document.getElementById(id).value = fields[key];
       filled.push(label);
     }
