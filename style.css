@@ -400,3 +400,22 @@ header p  { font-size:.8rem; color:#7A6E66; margin-top:2px; }
 }
 
 .crm-repeat-summary { color:#7A6E66; font-size:.82rem; margin:0 0 12px; }
+
+
+/* CRM customer groups and individual booking history */
+.crm-customer-card { background:#fff; border:1px solid #E7DDD0; border-radius:14px;
+  padding:14px 16px; color:#4B443D; min-width:0; }
+.crm-customer-header { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+.crm-customer-info { min-width:0; overflow-wrap:anywhere; }
+.crm-customer-info .task-title { font-size:1rem; color:#4B3427; }
+.crm-customer-actions { display:flex; flex-wrap:wrap; gap:8px; flex-shrink:0; }
+.crm-order-list { list-style:none; display:flex; flex-direction:column; gap:8px;
+  margin:12px 0 0; padding:12px 0 0 12px; border-top:1px solid #E7DDD0; }
+.crm-order-list .crm-item { background:#FAF6F0; }
+.crm-order-list .crm-item.crm-pinned { border-color:#C96F16; background:#FFF8F2; }
+@media (max-width:640px) {
+  .crm-customer-card { padding:12px; }
+  .crm-customer-header { flex-direction:column; }
+  .crm-customer-actions { flex-shrink:1; }
+  .crm-order-list { padding-left:6px; }
+}

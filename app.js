@@ -1032,7 +1032,7 @@ const crmRepeatMessage = document.getElementById("crm-repeat-message");
 
 function crmCustomerKey(lead) {
   const normalize = value => String(value || "").normalize("NFKC").toLowerCase().replace(/\s+/g, "");
-  return normalize(lead.realName) || normalize(lead.lineDisplayName);
+  return normalize(lead.lineDisplayName) || normalize(lead.realName);
 }
 
 function calculateCrmCustomerHistory(leads) {
@@ -1396,6 +1396,7 @@ function compareCrmLeads(a, b) {
 }
 
 function startCrmEdit(lead) {
+  expandedCustomerKeys.add(crmGroupKey(lead));
   editingCrmId = lead.id;
   crmEditDraft = { ...lead, roomTypes: getCrmRoomTypes(lead), quotedAmount: crmQuotedAmount(lead), dealAmount: crmMoney(lead.dealAmount),
     assigneeEmail: lead.assigneeEmail || allMembers.find(m => m.name === lead.assignee)?.email || "" };
@@ -1520,6 +1521,7 @@ function createCrmEditForm(lead) {
     save.disabled = true;
     try {
       await updateDoc(doc(db, "crm_leads", lead.id), patch);
+      expandedCustomerKeys.add(crmGroupKey({ ...lead, ...patch }));
       editingCrmId = null;
       crmEditDraft = null;
       renderCrmList();
@@ -1552,6 +1554,7 @@ function fillCrmEditFromPaste(form) {
 
 const crmList = document.getElementById("crm-list");
 const expandedCrmNotes = new Set();
+const expandedCustomerKeys = new Set();
 crmList.addEventListener("click", event => {
   const toggle = event.target.closest(".crm-note-toggle");
   if (toggle) {
@@ -1707,11 +1710,20 @@ function renderCrmUpcoming(leads) {
 }
 
 function focusCrmLead(id) {
+  const lead = allCrmLeads.find(entry => entry.id === id);
+  if (!lead) return;
+  expandedCustomerKeys.add(crmGroupKey(lead));
   let card = document.getElementById("crm-lead-" + id);
   if (!card) {
-    ["crm-stage-filter", "crm-assignee-filter", "crm-segment-filter", "crm-room-filter", "crm-repeat-filter"].forEach(filter => {
-      document.getElementById(filter).value = "";
-    });
+    // Clear filters only when the target is excluded by them.
+    const fields = ["crm-stage-filter", "crm-assignee-filter", "crm-segment-filter", "crm-room-filter", "crm-repeat-filter"];
+    const [stage, assignee, segment, room, repeat] = fields.map(field => document.getElementById(field).value);
+    const count = calculateCrmCustomerHistory(allCrmLeads).get(crmCustomerKey(lead))?.count || 0;
+    if ((stage && lead.stage !== stage) || (assignee && lead.assigneeEmail !== assignee) ||
+        (segment && lead.segment !== segment) || (room && !getCrmRoomTypes(lead).includes(room)) ||
+        (repeat && (repeat === "repeat" ? count < 2 : count !== 1))) {
+      fields.forEach(field => { document.getElementById(field).value = ""; });
+    }
     renderCrmList();
     card = document.getElementById("crm-lead-" + id);
   }
@@ -1770,109 +1782,212 @@ function renderCrmList() {
     list.append(empty);
     return;
   }
+  const customerGroups = buildCrmCustomerGroups(leads);
+  if (repeat === "repeat") {
+    customerGroups.sort((a, b) => b.totalDealAmount - a.totalDealAmount ||
+      b.totalOrders - a.totalOrders || a.key.localeCompare(b.key, "zh-Hant"));
+  }
+  customerGroups.forEach(group => list.append(createCrmCustomerCard(group)));
+}
+
+function crmGroupKey(lead) {
+  const name = crmCustomerKey(lead);
+  return name ? "name:" + name : "unnamed:" + lead.id;
+}
+
+function crmOrderTime(lead) {
+  return (toDate(lead.updatedAt) || toDate(lead.createdAt) || toDate(lead.followUpDate))?.getTime() || 0;
+}
+
+function buildCrmCustomerGroups(leads) {
+  const groups = new Map();
   leads.forEach(lead => {
-    const item = document.createElement("li");
-    item.id = "crm-lead-" + lead.id;
-    item.className = "task-item crm-item" + (lead.pinned ? " crm-pinned" : "");
-    if (editingCrmId === lead.id && crmEditDraft && isAdmin(currentUser?.email)) {
-      item.append(createCrmEditForm(lead));
-      list.append(item);
-      return;
-    }
-    const content = document.createElement("div");
-    content.className = "task-content";
-    const heading = document.createElement("div");
-    heading.className = "task-title-row";
-    const title = document.createElement("span");
-    title.className = "task-title";
-    title.textContent = [lead.lineDisplayName, lead.realName].filter(Boolean).join(" / ");
-    heading.append(title);
-    const customer = customerHistory.get(crmCustomerKey(lead));
-    const tag = (text, className) => {
-      const span = document.createElement("span");
-      span.className = "tag " + className;
-      span.textContent = text;
-      return span;
-    };
-    heading.append(tag(lead.stage, "tag-dept"));
-    if (customer?.count > 1) heading.append(tag("🔄 累計 " + customer.count + " 筆", "tag-repeat-customer"));
-    if (lead.pinned) heading.append(tag("📌 已釘選", "tag-pin"));
-    if (!isCrmClosed(lead) && lead.followUpDate && lead.followUpDate <= today)
-      heading.append(tag("⏰ 今日到期", "tag-reminder"));
-    const meta = document.createElement("div");
-    meta.className = "task-meta";
-    meta.append(tag(lead.segment || "未分類", "tag-dept"), tag(lead.followUpDate || "未設定日期", "tag-date"),
-      tag("報價 " + formatCrmMoney(crmQuotedAmount(lead)), "tag-once"),
-      tag("成交 " + formatCrmMoney(lead.dealAmount), "tag-date"));
-    getCrmRoomTypes(lead).forEach(roomType => meta.append(tag("🏠 " + crmRoomShortName(roomType), "tag-room")));
-    if (customer?.count > 1 && customer.wonAmount > 0) {
-      const contribution = document.createElement("span");
-      contribution.className = "muted";
-      contribution.textContent = "（客戶累計 " + formatCrmMoney(customer.wonAmount) + "）";
-      meta.append(contribution);
-    }
-    const details = document.createElement("p");
-    details.className = "crm-details";
-    details.textContent = [lead.assignee && "負責人 " + lead.assignee, lead.contact,
-      lead.stage === "未成交" && lead.lostReason && "未成交原因：" + lead.lostReason,
-      lead.stage === "未成交" && lead.lostReasonNote].filter(Boolean).join("\n");
-    content.append(heading, meta);
-    if (details.textContent) content.append(details);
-    const note = String(lead.noteSummary || "");
-    if (note.trim()) {
-      const block = document.createElement("div");
-      block.className = "crm-note-block";
-      block.dataset.leadId = lead.id;
-      const preview = document.createElement("p");
-      preview.id = "crm-note-" + lead.id;
-      const expandable = note.length > 60 || /[\r\n]/.test(note);
-      const expanded = expandable && expandedCrmNotes.has(lead.id);
-      preview.className = "crm-note-preview" + (expanded ? "" : " is-collapsed");
-      preview.textContent = note;
-      block.append(preview);
-      if (expandable) {
-        const toggle = document.createElement("button");
-        toggle.type = "button";
-        toggle.className = "crm-note-toggle";
-        toggle.textContent = expanded ? "收合 ▴" : "展開全文 ▾";
-        toggle.setAttribute("aria-expanded", String(expanded));
-        toggle.setAttribute("aria-controls", preview.id);
-        block.append(toggle);
-      }
-      content.append(block);
-    }
-    if (lead.lineUrl && /^https?:\/\//i.test(lead.lineUrl)) {
-      const link = document.createElement("a");
-      link.className = "ghost-btn crm-link";
-      link.href = lead.lineUrl;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-      link.textContent = "開 LINE";
-      content.append(link);
-    }
-    item.append(content);
-    if (isAdmin(currentUser?.email)) {
-      const actions = document.createElement("div");
-      actions.className = "row-actions";
-      const action = (text, label, fn) => {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "icon-btn";
-        button.textContent = text;
-        button.title = label;
-        button.setAttribute("aria-label", label);
-        button.addEventListener("click", fn);
-        actions.append(button);
-      };
-      action("➕", "新增下次預約 / 回購", () => startCrmRepeatBooking(lead));
-      action("📌", lead.pinned ? "取消釘選" : "釘選", () => toggleCrmPin(lead));
-      action("✏️", "編輯", () => startCrmEdit(lead));
-      if (lead.stage !== "已成交") action("✅", "標記已成交", () => markCrmWon(lead.id));
-      action("🗑", "刪除", () => deleteCrmLead(lead.id));
-      item.append(actions);
-    }
-    list.append(item);
+    const key = crmGroupKey(lead);
+    if (!groups.has(key)) groups.set(key, { key, orders: [], totalOrders: 0, totalDealAmount: 0 });
+    const group = groups.get(key);
+    group.orders.push(lead);
+    group.totalOrders++;
+    if (lead.stage === "已成交") group.totalDealAmount += crmMoney(lead.dealAmount);
   });
+  return [...groups.values()].map(group => {
+    group.orders.sort((a, b) => crmOrderTime(b) - crmOrderTime(a) || String(a.id).localeCompare(String(b.id)));
+    group.latestOrder = group.orders[0];
+    return group;
+  });
+}
+
+function createCrmCustomerCard(group) {
+  const card = document.createElement("li");
+  card.className = "crm-customer-card";
+  const header = document.createElement("div");
+  header.className = "crm-customer-header";
+  const info = document.createElement("div");
+  info.className = "crm-customer-info";
+  const heading = document.createElement("div");
+  heading.className = "task-title-row";
+  const latest = group.latestOrder;
+  const lead = { ...latest };
+  for (const field of ["lineDisplayName", "realName", "contact", "segment", "assignee", "assigneeEmail", "lineUrl"]) {
+    if (!lead[field]) lead[field] = group.orders.find(order => order[field])?.[field] || "";
+  }
+  const title = document.createElement("span");
+  title.className = "task-title";
+  const lineName = lead.lineDisplayName || "";
+  const realName = lead.realName || "";
+  title.textContent = lineName ? lineName + (realName && realName !== lineName ? "（" + realName + "）" : "") : realName || "未命名客戶";
+  heading.append(title);
+  const badge = text => {
+    const span = document.createElement("span");
+    span.className = "tag tag-repeat-customer";
+    span.textContent = text;
+    return span;
+  };
+  heading.append(badge("共 " + group.totalOrders + " 筆"));
+  if (group.totalOrders >= 2) heading.append(badge("🔄 回頭客"));
+  const meta = document.createElement("div");
+  meta.className = "task-meta";
+  meta.append(badge("累計成交 " + formatCrmMoney(group.totalDealAmount)),
+    badge("最新階段：" + (latest.stage || "未設定")),
+    badge("下次追蹤：" + (latest.followUpDate || "未設定")));
+  info.append(heading, meta);
+  const actions = document.createElement("div");
+  actions.className = "crm-customer-actions";
+  if (isAdmin(currentUser?.email)) {
+    const add = document.createElement("button");
+    add.type = "button";
+    add.className = "ghost-btn";
+    add.textContent = "➕ 新增訂購";
+    add.addEventListener("click", () => startCrmRepeatBooking(lead));
+    actions.append(add);
+  }
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "ghost-btn crm-customer-toggle";
+  const expanded = expandedCustomerKeys.has(group.key);
+  toggle.textContent = expanded ? "收合 ▴" : "展開明細 ▾";
+  toggle.setAttribute("aria-expanded", String(expanded));
+  toggle.addEventListener("click", () => {
+    if (expandedCustomerKeys.has(group.key)) expandedCustomerKeys.delete(group.key);
+    else expandedCustomerKeys.add(group.key);
+    renderCrmList();
+    const current = [...document.querySelectorAll(".crm-customer-toggle")].find(el => el.dataset.customerKey === group.key);
+    current?.focus();
+  });
+  toggle.dataset.customerKey = group.key;
+  actions.append(toggle);
+  header.append(info, actions);
+  card.append(header);
+  if (expanded) {
+    const orders = document.createElement("ul");
+    orders.className = "crm-order-list";
+    group.orders.forEach((order, index) => orders.append(createCrmOrderCard(order, index + 1)));
+    card.append(orders);
+  }
+  return card;
+}
+
+function createCrmOrderCard(lead, orderNumber) {
+  const now = new Date();
+  const today = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, "0"),
+    String(now.getDate()).padStart(2, "0")].join("-");
+  const item = document.createElement("li");
+  item.id = "crm-lead-" + lead.id;
+  item.className = "task-item crm-item" + (lead.pinned ? " crm-pinned" : "");
+  if (editingCrmId === lead.id && crmEditDraft && isAdmin(currentUser?.email)) {
+    item.append(createCrmEditForm(lead));
+    return item;
+  }
+  const content = document.createElement("div");
+  content.className = "task-content";
+  const heading = document.createElement("div");
+  heading.className = "task-title-row";
+  const title = document.createElement("span");
+  title.className = "task-title";
+  title.textContent = "#" + orderNumber + " · " + (lead.realName || lead.lineDisplayName || "未命名訂購");
+  heading.append(title);
+  const tag = (text, className) => {
+    const span = document.createElement("span");
+    span.className = "tag " + className;
+    span.textContent = text;
+    return span;
+  };
+  heading.append(tag(lead.stage, "tag-dept"));
+  if (lead.pinned) heading.append(tag("📌 已釘選", "tag-pin"));
+  if (!isCrmClosed(lead) && lead.followUpDate && lead.followUpDate <= today)
+    heading.append(tag("⏰ 今日到期", "tag-reminder"));
+  const meta = document.createElement("div");
+  meta.className = "task-meta";
+  meta.append(tag(lead.segment || "未分類", "tag-dept"), tag(lead.followUpDate || "未設定日期", "tag-date"),
+    tag("報價 " + formatCrmMoney(crmQuotedAmount(lead)), "tag-once"),
+    tag("成交 " + formatCrmMoney(lead.dealAmount), "tag-date"));
+  getCrmRoomTypes(lead).forEach(roomType => meta.append(tag("🏠 " + crmRoomShortName(roomType), "tag-room")));
+  const lastFive = lead.transferLast5 || lead.bankLast5 || lead.paymentLast5 || "";
+  const verified = lead.paymentVerified ?? lead.paymentChecked ?? lead.isPaymentVerified;
+  const paymentStatus = lead.paymentStatus || lead.bankCheckStatus ||
+    (verified === true ? "已查帳" : verified === false ? "未查帳" : "未記錄");
+  meta.append(tag("匯款後五碼 " + (lastFive || "未提供"), "tag-dept"),
+    tag("查帳 " + paymentStatus, "tag-dept"));
+  const details = document.createElement("p");
+  details.className = "crm-details";
+  details.textContent = [lead.assignee && "負責人 " + lead.assignee, lead.contact,
+    lead.stage === "未成交" && lead.lostReason && "未成交原因：" + lead.lostReason,
+    lead.stage === "未成交" && lead.lostReasonNote].filter(Boolean).join("\n");
+  content.append(heading, meta);
+  if (details.textContent) content.append(details);
+  const note = String(lead.noteSummary || "");
+  if (note.trim()) {
+    const block = document.createElement("div");
+    block.className = "crm-note-block";
+    block.dataset.leadId = lead.id;
+    const preview = document.createElement("p");
+    preview.id = "crm-note-" + lead.id;
+    const expandable = note.length > 60 || /[\r\n]/.test(note);
+    const expanded = expandable && expandedCrmNotes.has(lead.id);
+    preview.className = "crm-note-preview" + (expanded ? "" : " is-collapsed");
+    preview.textContent = note;
+    block.append(preview);
+    if (expandable) {
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "crm-note-toggle";
+      toggle.textContent = expanded ? "收合 ▴" : "展開全文 ▾";
+      toggle.setAttribute("aria-expanded", String(expanded));
+      toggle.setAttribute("aria-controls", preview.id);
+      block.append(toggle);
+    }
+    content.append(block);
+  }
+  if (lead.lineUrl && /^https?:\/\//i.test(lead.lineUrl)) {
+    const link = document.createElement("a");
+    link.className = "ghost-btn crm-link";
+    link.href = lead.lineUrl;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = "開 LINE";
+    content.append(link);
+  }
+  item.append(content);
+  if (isAdmin(currentUser?.email)) {
+    const actions = document.createElement("div");
+    actions.className = "row-actions";
+    const action = (text, label, fn) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "icon-btn";
+      button.textContent = text;
+      button.title = label;
+      button.setAttribute("aria-label", label);
+      button.addEventListener("click", fn);
+      actions.append(button);
+    };
+    action("➕", "新增下次預約 / 回購", () => startCrmRepeatBooking(lead));
+    action("📌", lead.pinned ? "取消釘選" : "釘選", () => toggleCrmPin(lead));
+    action("✏️", "編輯", () => startCrmEdit(lead));
+    if (lead.stage !== "已成交") action("✅", "標記已成交", () => markCrmWon(lead.id));
+    action("🗑", "刪除", () => deleteCrmLead(lead.id));
+    item.append(actions);
+  }
+  return item;
 }
 
 async function toggleCrmPin(lead) {
